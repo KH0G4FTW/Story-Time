@@ -1,0 +1,62 @@
+# Chaque modification poussée sur main devient une mise à jour pour le téléphone et le PC.
+name: Publier
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: publier
+  cancel-in-progress: false
+jobs:
+  publier:
+    runs-on: ubuntu-24.04
+    env:
+      N: ${{ github.run_number }}
+      GH_TOKEN: ${{ github.token }}
+      KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+      KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: Vérifier l'interface
+        run: for f in web/js/*.js; do cp "$f" /tmp/x.mjs; node --check /tmp/x.mjs; done
+      - name: Interface
+        run: |
+          mkdir -p sortie
+          (cd web && zip -qr ../sortie/web.zip .)
+      - name: Compagnon PC
+        run: |
+          cd pc && go vet . && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
+            -ldflags "-s -w -H windowsgui -X main.Version=$(tr -d '[:space:]' < VERSION)" -o ../sortie/StoryTime-PC.exe .
+      - name: Moteur Android
+        run: |
+          if [ "$(cat android/VERSION)" -gt "$(cat apk/VERSION)" ]; then
+            if [ -z "$KEYSTORE_B64" ]; then
+              echo "::error::Le moteur Android a changé, mais la clé de signature manque (secrets KEYSTORE_B64 et KEYSTORE_PASS)."
+              exit 1
+            fi
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends aapt apksigner zipalign dalvik-exchange libandroid-23-java >/dev/null
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/cle.p12"
+            KEYSTORE="$RUNNER_TEMP/cle.p12" tools/build-apk.sh "$N" sortie/StoryTime.apk
+          else
+            cp apk/StoryTime.apk sortie/StoryTime.apk
+          fi
+      - name: Publier
+        run: |
+          B="https://github.com/$GITHUB_REPOSITORY/releases/download/v$N"
+          APK=$(( $(cat android/VERSION) > $(cat apk/VERSION) ? $(cat android/VERSION) : $(cat apk/VERSION) ))
+          sha() { sha256sum "sortie/$1" | cut -d' ' -f1; }
+          jq -n --argjson n "$N" --argjson apk "$APK" --argjson pc "$(cat pc/VERSION)" --argjson min "$(cat web/MIN_APK)" \
+            --arg b "$B" --arg w "$(sha web.zip)" --arg a "$(sha StoryTime.apk)" --arg p "$(sha StoryTime-PC.exe)" '{
+              web: {version: $n, url: ($b + "/web.zip"), sha256: $w, min_apk: $min},
+              apk: {version: $apk, url: ($b + "/StoryTime.apk"), sha256: $a},
+              pc:  {version: $pc, url: ($b + "/StoryTime-PC.exe"), sha256: $p}}' | tee sortie/version.json
+          gh release create "v$N" sortie/* --target "$GITHUB_SHA" --latest --title "Story Time $N" \
+            --notes "**Téléphone** : StoryTime.apk. **PC** : StoryTime-PC.exe. Ensuite, tout se met à jour tout seul."

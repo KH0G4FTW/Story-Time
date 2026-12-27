@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Story Time</string>
+    <color name="fond">#ff2a0b11</color>
+    <color name="icone">#ff4a121c</color>
+    <style name="App" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/fond</item>
+        <item name="android:colorBackground">@color/fond</item>
+        <item name="android:statusBarColor">@color/fond</item>
+        <item name="android:navigationBarColor">@color/fond</item>
+        <item name="android:colorPrimary">#ffa5161f</item>
+        <item name="android:colorPrimaryDark">@color/fond</item>
+        <item name="android:colorAccent">#fff8d25c</item>
+    </style>
+</resources>

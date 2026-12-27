@@ -1,0 +1,29 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Story Time PC</title><link rel="icon" href="/logo.png">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#2a0b11;color:#f3e3c3;font:16px/1.5 Georgia,serif}
+main{max-width:560px;margin:0 auto;padding:36px 20px}
+header{display:flex;gap:18px;align-items:center;margin-bottom:28px}header img{width:80px;height:80px;image-rendering:pixelated}
+h1{margin:0;font-size:28px;color:#f8d25c}h2{font-size:18px;color:#f8d25c;margin:32px 0 8px}
+p{margin:.3em 0}.code{font:700 52px/1.2 Consolas,monospace;letter-spacing:.14em;color:#fff0a8;background:#46121c;margin:12px 6px;padding:14px 20px;text-align:center;
+box-shadow:0 -4px #e0a526,0 4px #e0a526,-4px 0 #e0a526,4px 0 #e0a526}
+button{font:inherit;color:#2a0b11;background:#e0a526;border:0;padding:9px 16px;cursor:pointer}button:hover{background:#f8d25c}
+button.q{background:none;color:#d9b9a0;text-decoration:underline;padding:6px 0;margin-right:20px}
+li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid #5a1c28}ul{padding:0;margin:0;list-style:none}
+.m{color:#d9b9a0}footer{margin-top:36px}
+</style><main><header><img src="/logo.png" alt=""><div><h1>Story Time PC</h1><p id="s" class="m">Vérification</p></div></header>
+<h2>Relier ton téléphone</h2><p>Dans l'app, ouvre « Ton PC », vérifie l'adresse <b id="ip"></b>, puis tape ce code :</p>
+<div class="code" id="c">······</div>
+<h2>Téléphones reliés</h2><ul id="d"></ul>
+<h2>LM Studio</h2><p id="lm"></p><p><button id="go">Lancer LM Studio</button></p>
+<footer><button class="q" id="un">Ne plus démarrer avec Windows</button><button class="q" id="qu">Fermer le compagnon</button><p class="m" id="v"></p></footer></main>
+<script>
+const $=i=>document.getElementById(i),post=(u,b)=>fetch(u,{method:'POST',headers:{'X-StoryTime':'1'},body:JSON.stringify(b||{})});
+async function tick(){try{const e=await(await fetch('/etat')).json();
+$('s').textContent='Le compagnon tourne. Tu peux fermer cette page.';$('c').textContent=e.code;$('ip').textContent=e.ip[0]||'inconnue';$('v').textContent='Version '+e.version+'. Sauvegardes : '+e.dir;
+const d=$('d');d.textContent='';if(!e.devices.length){const l=document.createElement('li');l.className='m';l.textContent='Aucun pour le moment.';d.append(l)}
+for(const x of e.devices){const l=document.createElement('li'),t=document.createElement('span'),b=document.createElement('button');t.textContent=x.name+', relié le '+x.added;b.textContent='Oublier';b.className='q';b.onclick=()=>post('/oublier',{id:x.id}).then(tick);l.append(t,b);d.append(l)}
+const m=e.models.find(x=>x.loaded);$('lm').textContent=e.job.running?e.job.text:e.job.error?e.job.error:m?'Modèle chargé : '+(m.name||m.key):e.server?'Serveur démarré, aucun modèle chargé.':'Arrêté.'}
+catch(_){$('s').textContent='Le compagnon est arrêté.'}}
+$('go').onclick=()=>post('/demarrer').then(tick);$('qu').onclick=()=>post('/quitter').then(()=>setTimeout(tick,900));$('un').onclick=()=>post('/desinstaller').then(()=>setTimeout(tick,900));
+tick();setInterval(tick,2000)</script></html>

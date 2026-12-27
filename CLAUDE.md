@@ -1,0 +1,13 @@
+# Story Time : notes pour qui modifie le code
+
+App Android de jeu de rôle avec LLM local (LM Studio sur le PC). Textes de l'app en français, tutoiement, pas de tiret cadratin.
+
+- `web/` est chargé dans une WebView (origine `https://app.storytime`). JS natif en modules, sans étape de compilation, sans dépendance.
+  `natif.js` parle à `window.Android` (voir `Bridge.java`). `recit.js` fabrique le prompt. `pc.js` gère la connexion et les modèles conseillés.
+- Pousser sur `main` lance `.github/workflows/publier.yml`, qui publie `web.zip`, l'APK, l'exe et `version.json`. L'app et l'exe lisent `releases/latest/download/version.json`.
+- Si `web/` a besoin d'une nouvelle fonction de `Bridge.java`, augmenter `android/VERSION` **et** `web/MIN_APK`.
+- Toute modification de `android/` : augmenter `android/VERSION`. Il faut les secrets `KEYSTORE_B64` et `KEYSTORE_PASS` (clé gardée par Arthur, jamais dans le dépôt). Une autre clé rendrait l'APK impossible à mettre à jour.
+- Toute modification de `pc/` : augmenter `pc/VERSION`, sinon l'exe installé ne se met pas à jour.
+- Compilation Android avec les outils d'Ubuntu et l'API 23 : les API plus récentes passent par la réflexion. `targetSdk` reste à 34.
+- Ne pas retirer de `recit.js` la règle sur les personnages mineurs.
+- Tests : `STORYTIME_DATA` et `STORYTIME_LMS` permettent de lancer le compagnon sous Linux avec un faux `lms`.

@@ -1,0 +1,6 @@
+*.p12
+*.jks
+*.keystore
+pass.txt
+/sortie/
+*.exe
