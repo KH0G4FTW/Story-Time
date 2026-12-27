@@ -39,7 +39,7 @@ declarer('fiche', async ({ id, depart }) => {
     try {
       if (etat.phase !== 'pret') await lancer(dit);
       dit('Le modèle imagine ton personnage');
-      const { texte } = await discuter({ messages: promptFiche(idee.trim(), c), max: 1200, temperature: Math.max(.9, R.creativite), signal: ctrl.signal, onTexte: t => { remplir(ficheEnCours(t)); dit(`Écriture de la fiche : ${nb - vides.size} champs sur ${nb}`); } });
+      const { texte } = await discuter({ messages: promptFiche(idee.trim(), c), max: 1200, signal: ctrl.signal, onTexte: t => { remplir(ficheEnCours(t)); dit(`Écriture de la fiche : ${nb - vides.size} champs sur ${nb}`); } });
       if (vides.size) { try { remplir(lireFiche(texte)); } catch (e) { if (vides.size === nb) throw e; } }
       dit(nb === 0 ? 'Tous les champs étaient déjà remplis.' : 'Fiche complétée. Relis et change ce que tu veux.');
     } catch (e) { if (e.name === 'AbortError') info.hidden = true; else dit(e.message); }

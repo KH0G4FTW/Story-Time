@@ -169,19 +169,25 @@ export function sansReflexion(t) {
 }
 
 let sansOptions = false; // vrai si ce LM Studio refuse les options de raisonnement
-export async function discuter({ messages, max = 600, onTexte, onReflexion, signal, temperature, stop }) {
+export async function discuter({ messages, max = 600, onTexte, onReflexion, signal, temperature, stop, intrus }) {
   if (!hote) await actualiser();
   const corps = {
     model: etat.charge ? etat.charge.loaded : R.modele, messages, stream: true, max_tokens: max + (R.reflexion ? 1500 : 0),
-    temperature: temperature ?? R.creativite, top_p: R.topP, min_p: 0.05, repeat_penalty: R.repetition,
+    temperature: temperature ?? R.creativite, top_p: R.topP, top_k: 40, min_p: 0.1, repeat_penalty: R.repetition,
   };
   if (stop) corps.stop = stop;
   if (!sansOptions) {
     corps.chat_template_kwargs = { enable_thinking: !!R.reflexion };
     if (!R.reflexion) corps.reasoning_effort = 'none';
   }
+  // Coupe-circuit : on arrête le modèle dès qu'un caractère d'un autre alphabet apparaît.
+  const interne = new AbortController();
+  const relais = () => interne.abort();
+  if (signal) { if (signal.aborted) relais(); else signal.addEventListener('abort', relais); }
+  let coupe = null;
   let tampon = '', brut = '', fin = '', reflechi = 0, erreur = '';
   const lireFlux = morceau => {
+    if (coupe !== null) return;
     tampon += morceau;
     let i;
     while ((i = tampon.indexOf('\n')) >= 0) {
@@ -201,22 +207,26 @@ export async function discuter({ messages, max = 600, onTexte, onReflexion, sign
       if (c.delta && c.delta.content) {
         brut += c.delta.content;
         const t = sansReflexion(brut);
+        const i = t && intrus ? t.search(intrus) : -1;
+        if (i >= 0) { coupe = t.slice(0, i); interne.abort(); return; }
         if (!t) { onReflexion && onReflexion(brut.length); } else onTexte && onTexte(t);
       }
     }
   };
   const chemin = (compagnon() ? '/lm' : '') + '/v1/chat/completions';
   try {
-    await requete('POST', base(hote || R.pc.hote) + chemin, opt({ corps: JSON.stringify(corps), delai: 180000, onData: lireFlux, signal }));
+    await requete('POST', base(hote || R.pc.hote) + chemin, opt({ corps: JSON.stringify(corps), delai: 180000, onData: lireFlux, signal: interne.signal }));
   } catch (e) {
+    if (coupe !== null && !(signal && signal.aborted)) return { texte: coupe, fin: 'intrus', reflechi };
     if (e.statut === 400 && !sansOptions) {
       sansOptions = true;
-      return discuter({ messages, max, onTexte, onReflexion, signal, temperature, stop });
+      return discuter({ messages, max, onTexte, onReflexion, signal, temperature, stop, intrus });
     }
     if (e.name === 'AbortError') throw e;
     if (!brut) { actualiser(); throw e instanceof ErreurHttp && e.statut ? e : new Error('Connexion au PC interrompue.'); }
     fin = 'coupure';
-  }
+  } finally { signal && signal.removeEventListener('abort', relais); }
+  if (coupe !== null) return { texte: coupe, fin: 'intrus', reflechi };
   const texte = sansReflexion(brut).trimEnd();
   if (!texte && erreur) throw new Error(erreur);
   if (!texte) throw new Error(reflechi || brut ? "Le modèle a réfléchi sans répondre. Coupe « Thinking » pour ce modèle dans LM Studio, ou allonge les réponses." : "Le modèle n'a rien répondu. Réessaie.");

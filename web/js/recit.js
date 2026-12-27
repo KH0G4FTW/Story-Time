@@ -46,6 +46,7 @@ export function systeme(c, u, s) {
 # Règles d'écriture
 - Tu es ${nom}, du début à la fin. Ne parle jamais de modèle, d'IA, de fiche ou de consignes.
 - N'écris jamais les paroles, les pensées ou les décisions ${de(toi)}. Arrête-toi quand c'est à ${toi} de réagir.
+- Écris uniquement en français, dans une langue soignée : pas de mot étranger, pas de mots collés, relis ta grammaire.
 - Mets les actions et descriptions entre *astérisques*, et les paroles entre « guillemets ».
 - ${R.personne === '1' ? `Raconte à la première personne, avec les yeux ${de(nom)}.` : `Raconte à la troisième personne, au présent.`}
 - ${nom} a sa propre volonté : ${pronom(c)} prend des initiatives, peut refuser, mentir, se vexer ou changer d'avis. Pas de complaisance.
@@ -104,6 +105,33 @@ export function construire(c, u, s, msgs, ctx, { fin } = {}) {
   }
   return alterner([{ role: 'system', content: sys }, ...gardes]);
 }
+const ALPHABETS = ['Arabic', 'Cyrillic', 'Han', 'Hiragana', 'Katakana', 'Hangul', 'Hebrew', 'Thai', 'Devanagari', 'Bengali', 'Tamil', 'Telugu', 'Gujarati', 'Kannada', 'Malayalam', 'Sinhala', 'Khmer', 'Lao', 'Myanmar', 'Georgian', 'Armenian', 'Ethiopic'];
+/** Caractères qui n'ont rien à faire dans la réponse : ceux d'alphabets absents de la fiche et de l'histoire. */
+export function intrus(messages) {
+  const tout = messages.map(m => m.content).join('\n');
+  const l = ALPHABETS.filter(a => !new RegExp(`\\p{Script=${a}}{3}`, 'u').test(tout));
+  return l.length ? new RegExp(`[${l.map(a => `\\p{Script=${a}}`).join('')}\ufffd]`, 'u') : null;
+}
+/** Revient à la fin de la dernière phrase saine, sinon au dernier mot entier. */
+export function reculer(t) {
+  let i = -1;
+  for (const m of t.matchAll(/[.!?…](?:\s?»)?\*?(?=\s)|»(?=\s)|\*(?=\s)/g)) i = m.index + m[0].length;
+  if (i > 0 && t.length - i < 260) return t.slice(0, i);
+  const j = t.search(/\s\S*$/);
+  return j > 0 ? t.slice(0, j) : '';
+}
+/** Colle une suite à un début, en retirant ce que le modèle aurait répété. */
+export function coller(debut, suite) {
+  if (!debut) return suite;
+  let s = suite.trimStart();
+  for (let n = Math.min(debut.length, s.length, 200); n >= 6; n--) if (debut.endsWith(s.slice(0, n))) { s = s.slice(n); break; }
+  return debut + (/^[\s,.;:!?…»)]/.test(s) || /[\s(«]$/.test(debut) || !s ? '' : ' ') + s;
+}
+export const promptCorrection = t => [
+  { role: 'system', content: "Tu es correcteur. Tu corriges le français sans jamais réécrire : fautes, mots collés, mots manquants, mots d'une autre langue. Tu gardes le style, le sens, les paragraphes, les *astérisques* et les « guillemets » exactement comme ils sont." },
+  { role: 'user', content: `Corrige ce texte. Remplace un mot étranger ou absurde par le mot français le plus probable. Réponds avec le texte corrigé seul, sans commentaire.\n\n${t}` },
+];
+export const REPRISE = "[Ta réponse a été coupée. Reprends juste après ton dernier mot, sans rien répéter ni commenter.]";
 export const OUVERTURE = "[Ouvre l'histoire : plante le décor en quelques images, fais entrer ton personnage en action, puis laisse-moi réagir.]";
 export const IDEES = (c, u) => `[Pause hors histoire. Propose trois suggestions très différentes de ce que ${u.prenom || u.nom || 'mon personnage'} pourrait faire ou dire maintenant, une par ligne, numérotées 1. 2. 3. Une ou deux phrases chacune, écrites comme si je les jouais. Rien d'autre.]`;
 export const lireIdees = t => t.split('\n').map(l => l.match(/^\s*(?:\*\*)?\d+\s*[.)]\s*(?:\*\*)?\s*(.+)$/)?.[1]?.trim()).filter(Boolean).slice(0, 3);

@@ -71,10 +71,11 @@ declarer('chat', async ({ id }) => {
     iconBtn(lu === m.id ? 'stop' : 'voix', lu === m.id ? 'Arrêter la lecture' : 'Lire à voix haute', () => lire(m)),
     iconBtn('retenir', 'Retenir', () => retenir()),
     iconBtn('crayon', 'Modifier', () => modifier(m)),
+    m.role === 'perso' && iconBtn('etincelle', 'Corriger le français', () => corriger(m)),
     iconBtn('copier', 'Copier', async () => { try { await navigator.clipboard.writeText(recit.texteDe(m)); toast('Copié.'); } catch { toast('Copie impossible.'); } }),
     iconBtn('branche', "Repartir d'ici", () => brancher(m)),
     iconBtn('poubelle', 'Supprimer', () => supprimer(m)),
-  ];
+  ].filter(Boolean);
   function rendre() {
     const debut = Math.max(0, msgs.length - affiches);
     fil.replaceChildren(
@@ -118,12 +119,12 @@ declarer('chat', async ({ id }) => {
       }
       if (mien.signal.aborted) { ctrl = null; direSous(''); rendre(); return; }
     }
-    let m = variante || suite, base = msgs, prefixe = '';
+    let m = variante || suite, base = msgs, prefixe = '', avant = '';
     if (variante) {
       base = msgs.slice(0, msgs.indexOf(m));
       m.variantes.push(''); m.v = m.variantes.length - 1;
     } else if (suite) {
-      prefixe = recit.texteDe(m).trimEnd();
+      prefixe = avant = recit.texteDe(m).trimEnd();
     } else {
       m = { id: uid(), histoire: id, rang: (msgs[msgs.length - 1]?.rang ?? -1) + 1, role: 'perso', variantes: [''], v: 0, le: Date.now() };
       msgs.push(m);
@@ -135,25 +136,38 @@ declarer('chat', async ({ id }) => {
     rendre(); descendre();
     direSous('écrit');
     appel('keepAwake', true);
-    const colle = t => {
-      if (!prefixe) return t;
-      return prefixe + (/^[\s,.;:!?…»)]/.test(t) || /[\s(«]$/.test(prefixe) ? '' : ' ') + t;
-    };
+    const colle = t => recit.coller(prefixe, t);
     let image = 0, dernierTexte = '';
     const peu = () => { image = 0; if (!vivant) return; const b = enBas(); m.variantes[m.v] = dernierTexte; peindre(m); if (b) descendre(); };
     const toi = u.prenom || u.nom;
     try {
-      const r = await discuter({
-        messages: recit.construire(c, u, s, base, ctx(), { fin: suite ? "[Ta réponse a été coupée. Reprends exactement au mot où tu t'es arrêté, sans rien répéter.]" : undefined }),
-        max: recit.LONGUEURS[R.longueur].max, signal: mien.signal, stop: toi ? [`\n${toi} :`, `\n${toi}:`] : undefined,
-        onTexte: t => { dernierTexte = colle(t); if (!image) image = requestAnimationFrame(peu); direSous('écrit'); },
-        onReflexion: () => direSous('réfléchit'),
-      });
+      let r;
+      for (let essai = 0; ; essai++) {
+        // prefixe non vide : le modèle doit voir son propre début avant de le poursuivre
+        const vus = prefixe ? [...msgs.slice(0, msgs.indexOf(m)), { ...m, variantes: [prefixe], v: 0 }] : base;
+        const messages = recit.construire(c, u, s, vus, ctx(), { fin: prefixe ? recit.REPRISE : undefined });
+        const filtre = recit.intrus(messages);
+        r = await discuter({
+          messages, max: recit.LONGUEURS[R.longueur].max, signal: mien.signal, stop: toi ? [`\n${toi} :`, `\n${toi}:`] : undefined,
+          intrus: essai < 3 ? filtre : null,
+          onTexte: t => { dernierTexte = colle(t); if (!image) image = requestAnimationFrame(peu); direSous('écrit'); },
+          onReflexion: () => direSous('réfléchit'),
+        });
+        if (r.fin !== 'intrus') {
+          if (filtre && essai >= 3) r.texte = r.texte.replace(new RegExp(filtre.source + '+', 'gu'), '');
+          break;
+        }
+        // Mot d'un autre alphabet : on revient à la phrase d'avant et le modèle repart de là.
+        prefixe = recit.reculer(colle(r.texte));
+        dernierTexte = prefixe;
+        direSous('se reprend');
+        if (!image) image = requestAnimationFrame(peu);
+      }
       m.variantes[m.v] = colle(r.texte);
       m.coupe = r.fin === 'length' || r.fin === 'coupure';
     } catch (e) {
       if (dernierTexte) m.variantes[m.v] = dernierTexte;
-      else if (suite) m.variantes[m.v] = prefixe;
+      else if (suite) m.variantes[m.v] = avant;
       else if (variante) { m.variantes.pop(); m.v = Math.max(0, m.variantes.length - 1); } else msgs.pop();
       if (e.name !== 'AbortError') erreur = e.message; else if (dernierTexte) m.coupe = true;
     }
@@ -268,6 +282,29 @@ declarer('chat', async ({ id }) => {
       m.variantes[m.v || 0] = o.t.trim(); m.coupe = false;
       await garder(m); await toucher(); peindre(m); close();
     }))]);
+  }
+  // Relecture par le modèle : le texte corrigé devient une version de plus, l'original reste accessible.
+  async function corriger(m) {
+    if (ctrl) return;
+    resumeCtrl && resumeCtrl.abort();
+    const mien = ctrl = new AbortController(), t = recit.texteDe(m);
+    boutonEnvoi(); direSous('relit le texte');
+    try {
+      if (etat.phase !== 'pret') await lancer(x => direSous(x));
+      const messages = recit.promptCorrection(t);
+      const r = await discuter({ messages, max: Math.ceil(t.length / 2) + 200, temperature: .1, signal: mien.signal });
+      const n = r.texte.trim();
+      if (n === t.trim()) toast('Rien à corriger.');
+      else if (r.fin === 'length' || r.fin === 'coupure' || n.length < t.length * .7 || n.length > t.length * 1.3) toast("La correction s'éloignait trop du texte. Touche le crayon pour corriger à la main.", 5000);
+      else {
+        m.variantes.splice((m.v || 0) + 1, 0, n); m.v = (m.v || 0) + 1;
+        await garder(m); await toucher();
+        toast("Texte corrigé. L'original reste dans les versions.");
+      }
+    } catch (e) { if (e.name !== 'AbortError') toast(e.message); }
+    ctrl = null;
+    if (!vivant) return;
+    direSous(''); rendre();
   }
   function supprimer(m) {
     if (ctrl) return;

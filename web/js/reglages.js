@@ -58,6 +58,7 @@ declarer('reglages', async () => {
       curseur('Créativité', .4, 1.4, .05, R.creativite, v => garder({ creativite: v })),
       h('p.aide', null, "Baisse si les réponses partent dans tous les sens, monte si elles sont trop sages."),
       curseur('Contre les répétitions', 1, 1.2, .01, R.repetition, v => garder({ repetition: v })),
+      h('p.aide', null, 'Laisse à 1 si possible : au-dessus, des mots bizarres peuvent apparaître.'),
       bascule('Laisser le modèle réfléchir', R.reflexion, v => garder({ reflexion: v }), 'Plus cohérent, mais plus lent à répondre')),
     h('section', null, h('h2', null, 'Lecture'),
       curseur('Taille du texte', 15, 24, 1, R.taille, v => { garder({ taille: v }); appliquerLecture(); }),
