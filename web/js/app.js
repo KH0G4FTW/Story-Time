@@ -8,7 +8,7 @@ import './accueil.js';
 import './fiche.js';
 import './chat.js';
 import './ordi.js';
-import { appliquerTaille, sauverSurPc } from './reglages.js';
+import { appliquerLecture, sauverSurPc } from './reglages.js';
 
 function bandeauMaj() {
   const i = infos();
@@ -30,7 +30,7 @@ async function sauvegardeDuJour() {
   try {
     await db.ouvrir();
     await charger();
-    appliquerTaille();
+    appliquerLecture();
     await accueil();
     appel('ready');
     on('update', bandeauMaj);

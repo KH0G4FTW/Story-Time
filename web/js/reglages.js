@@ -5,10 +5,23 @@ import { choix, curseur, bascule } from './champs.js';
 import { R, garder } from './etat.js';
 import { appel, infos, on } from './natif.js';
 import { etat, actualiser, envoyerSauvegarde, recupererSauvegarde } from './pc.js';
-import { LONGUEURS } from './recit.js';
+import { LONGUEURS, enHtml } from './recit.js';
 import { enBase64 } from './cartes.js';
 
-export const appliquerTaille = () => document.documentElement.style.setProperty('--lecture', R.taille + 'px');
+export const PAROLES = [['#ffd76a', 'Or'], ['#f3e3c3', 'Parchemin'], ['#8fd3ff', 'Ciel'], ['#a5e08c', 'Menthe'], ['#ff9f8f', 'Corail']];
+export const DIDASCALIES = [['#c9b0c4', 'Mauve'], ['#dfb7a0', 'Rose poudré'], ['#a9b8c9', 'Ardoise'], ['#b5b58f', 'Sauge'], ['#f3e3c3', 'Parchemin']];
+export const appliquerLecture = () => {
+  const s = document.documentElement.style;
+  s.setProperty('--lecture', R.taille + 'px');
+  s.setProperty('--parole', R.parole);
+  s.setProperty('--didascalie', R.didascalie);
+};
+function teintes(titre, liste, cle) {
+  const g = h('div.teintes', { role: 'radiogroup', 'aria-label': titre });
+  const rendre = () => g.replaceChildren(...liste.map(([v, nom]) => h('button', { type: 'button', role: 'radio', title: nom, 'aria-label': nom, 'aria-checked': String(R[cle] === v), style: 'background:' + v, onclick: () => { garder({ [cle]: v }); appliquerLecture(); rendre(); } })));
+  rendre();
+  return h('div.champ', null, h('div.etiquette', null, titre), g);
+}
 
 export async function sauverSurPc() {
   await envoyerSauvegarde(await db.exporter());
@@ -47,7 +60,9 @@ declarer('reglages', async () => {
       curseur('Contre les répétitions', 1, 1.2, .01, R.repetition, v => garder({ repetition: v })),
       bascule('Laisser le modèle réfléchir', R.reflexion, v => garder({ reflexion: v }), 'Plus cohérent, mais plus lent à répondre')),
     h('section', null, h('h2', null, 'Lecture'),
-      curseur('Taille du texte', 15, 24, 1, R.taille, v => { garder({ taille: v }); appliquerTaille(); }),
+      curseur('Taille du texte', 15, 24, 1, R.taille, v => { garder({ taille: v }); appliquerLecture(); }),
+      teintes('Couleur des paroles', PAROLES, 'parole'), teintes('Couleur des didascalies', DIDASCALIES, 'didascalie'),
+      h('div.apercu', { html: enHtml('*Elle referme la porte sans bruit.* « Tu en as mis, du temps. » *Son regard glisse vers la fenêtre.*') }),
       h('div.champ', null, h('label', { for: 'voix' }, 'Voix'), voix),
       curseur('Vitesse de la voix', .6, 1.6, .1, R.vitesse, v => garder({ vitesse: v })),
       curseur('Ton de la voix', .6, 1.4, .1, R.ton, v => garder({ ton: v })),

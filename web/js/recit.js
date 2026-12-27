@@ -167,12 +167,26 @@ export function lireFiche(t) {
 // Espaces insécables : un guillemet ou un point d'interrogation ne part jamais seul à la ligne.
 const typo = t => t.replace(/« ?/g, '«\u00a0').replace(/ ?»/g, '\u00a0»').replace(/ ([?!:;])/g, '\u00a0$1');
 const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const CITATION = /«[^»]*(?:»|$)|“[^”]*(?:”|$)|"[^"]*(?:"|$)/g;
+/**
+ * Paroles dans <q>, actions dans <i>. Dès qu'un message contient des guillemets, tout ce qui est
+ * hors guillemets est une didascalie, même si le modèle a oublié les astérisques (classe « cite »).
+ */
 export function enHtml(t) {
-  return typo(esc(t)).split(/\n{2,}/).map(p => '<p>' + p.trim()
-    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
-    .replace(/\*([^*]+)\*/g, '<i>$1</i>')
-    .replace(/\*([^*]*)$/, '<i>$1</i>') // action encore en cours d'écriture
-    .replace(/(^|[\s(])_([^_\n]+)_(?=$|[\s.,;:!?)])/g, '$1<i>$2</i>')
-    .replace(/\n/g, '<br>') + '</p>').join('');
+  const texte = typo(esc(t));
+  const cite = /[«“"]/.test(texte);
+  let ouvert = false; // réplique commencée dans un paragraphe précédent
+  return texte.split(/\n{2,}/).map(brut => {
+    let p = brut.trim(), debut = '';
+    if (ouvert && /^[^«]*»/.test(p)) { const i = p.indexOf('»') + 1; debut = '<q>' + p.slice(0, i) + '</q>'; p = p.slice(i); }
+    ouvert = p.lastIndexOf('«') > p.lastIndexOf('»');
+    p = debut + p.replace(CITATION, m => '<q>' + m + '</q>');
+    return (cite ? '<p class=cite>' : '<p>') + p
+      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+      .replace(/\*([^*]+)\*/g, '<i>$1</i>')
+      .replace(/\*([^*]*)$/, '<i>$1</i>') // action encore en cours d'écriture
+      .replace(/(^|[\s(])_([^_\n]+)_(?=$|[\s.,;:!?)])/g, '$1<i>$2</i>')
+      .replace(/\n/g, '<br>') + '</p>';
+  }).join('');
 }
 export const pourLaVoix = t => t.replace(/[*_«»"“”]/g, '').replace(/\s+\n/g, '\n').trim();
