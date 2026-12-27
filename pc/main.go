@@ -32,6 +32,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -79,6 +80,9 @@ type app struct {
 
 	jobMu sync.Mutex
 	job   job
+
+	lastUse atomic.Int64 // dernière demande du téléphone (secondes)
+	talking atomic.Int32 // réponses en cours d'écriture
 
 	checkNow chan struct{} // demande de vérifier les mises à jour sans attendre
 }
@@ -242,6 +246,7 @@ func (a *app) auth(next http.HandlerFunc) http.HandlerFunc {
 			fail(w, 401, "Téléphone non jumelé avec ce PC.")
 			return
 		}
+		a.lastUse.Store(time.Now().Unix())
 		next(w, r)
 	}
 }
@@ -696,10 +701,23 @@ func (a *app) proxy() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch strings.TrimPrefix(r.URL.Path, "/lm") {
 		case "/v1/chat/completions", "/v1/models":
+			a.talking.Add(1)
+			defer func() { a.talking.Add(-1); a.lastUse.Store(time.Now().Unix()) }()
 			rp.ServeHTTP(w, r)
 		default:
 			fail(w, 404, "Adresse inconnue.")
 		}
+	}
+}
+
+// stayAwake empêche la mise en veille automatique tant que le téléphone parle au PC,
+// puis quinze minutes de plus. Personne ne touche la souris quand on joue depuis le canapé.
+func (a *app) stayAwake() {
+	for {
+		if a.talking.Load() > 0 || a.getJob().Running || time.Now().Unix()-a.lastUse.Load() < 15*60 {
+			keepSystemAwake()
+		}
+		time.Sleep(30 * time.Second)
 	}
 }
 
@@ -912,6 +930,7 @@ func main() {
 	}
 	restart := make(chan struct{}, 1)
 	go a.updateLoop(restart)
+	go a.stayAwake()
 	select {
 	case <-quit:
 	case <-restart:

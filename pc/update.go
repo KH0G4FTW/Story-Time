@@ -53,8 +53,11 @@ func (a *app) updateLoop(restart chan<- struct{}) {
 			if err := json.Unmarshal(b, &m); err != nil {
 				return err
 			}
-			if m.PC.Version <= mine || a.getJob().Running {
+			if m.PC.Version <= mine {
 				return nil
+			}
+			if a.getJob().Running || a.talking.Load() > 0 {
+				return errors.New("occupé, nouvel essai plus tard")
 			}
 			if !strings.HasPrefix(m.PC.URL, releases) {
 				return errors.New("adresse de mise à jour inattendue")

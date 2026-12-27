@@ -101,6 +101,11 @@ func messageBox(text string, flags uintptr) int {
 	return int(r)
 }
 
+func keepSystemAwake() {
+	const systemRequired = 0x1 // remet à zéro le compte à rebours de mise en veille
+	_, _, _ = syscall.NewLazyDLL("kernel32.dll").NewProc("SetThreadExecutionState").Call(systemRequired)
+}
+
 func showError(text string) { messageBox(text, 0x10) }
 
 func installedPath() string { return filepath.Join(dataDir(), "StoryTime-PC.exe") }

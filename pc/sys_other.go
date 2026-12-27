@@ -26,5 +26,6 @@ func findLMStudioApp() string                         { return "" }
 func openBrowser(string)                              {}
 func showError(t string)                              { log.Println(t) }
 func installIfNeeded(bool) bool                       { return false }
+func keepSystemAwake()                                {}
 func uninstall()                                      {}
 func relaunch()                                       {}

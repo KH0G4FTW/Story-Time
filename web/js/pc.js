@@ -101,7 +101,9 @@ async function _lancer(dit, retest) {
     if (!compagnon()) throw new Error("LM Studio ne répond pas. En connexion directe, c'est à toi de le lancer sur le PC.");
     if (!R.pc.mac.length) throw new Error("Le PC ne répond pas. Allume-le et vérifie que le compagnon tourne.");
     dit('Réveil du PC');
-    for (let i = 0; i < 24 && etat.phase === 'injoignable'; i++) {
+    const limite = Date.now() + 75000;
+    for (let i = 0; Date.now() < limite && etat.phase === 'injoignable'; i++) {
+      dit(`Réveil du PC (${Math.ceil((limite - Date.now()) / 1000)} s)`);
       if (i % 4 === 0) appel('wake', JSON.stringify(R.pc.mac), R.pc.hote);
       await sleep(1500);
       await actualiser();
@@ -168,8 +170,9 @@ export function sansReflexion(t) {
   return t.replace(/^\s+/, '');
 }
 
+export const DELAIS = { verifier: 15, entreMots: 30, premierMot: 120 }; // en secondes
 let sansOptions = false; // vrai si ce LM Studio refuse les options de raisonnement
-export async function discuter({ messages, max = 600, onTexte, onReflexion, signal, temperature, stop, intrus }) {
+export async function discuter({ messages, max = 600, onTexte, onReflexion, signal, temperature, stop, intrus, onAttente }) {
   if (!hote) await actualiser();
   const corps = {
     model: etat.charge ? etat.charge.loaded : R.modele, messages, stream: true, max_tokens: max + (R.reflexion ? 1500 : 0),
@@ -186,6 +189,26 @@ export async function discuter({ messages, max = 600, onTexte, onReflexion, sign
   if (signal) { if (signal.aborted) relais(); else signal.addEventListener('abort', relais); }
   let coupe = null;
   let tampon = '', brut = '', fin = '', reflechi = 0, erreur = '';
+  // Garde : un PC qui se tait ne doit jamais laisser l'app attendre sans fin.
+  let dernier = Date.now(), tic = dernier, debut = 0, morceaux = 0, bloque = '', verifie = 0;
+  const vivant = () => { dernier = Date.now(); if (!debut) debut = dernier; morceaux++; };
+  const garde = setInterval(async () => {
+    const t = Date.now();
+    if (t - tic > 5000) dernier = t; // l'app revient de l'arrière-plan : on laisse le temps au texte d'arriver
+    tic = t;
+    const s = Math.round((t - dernier) / 1000);
+    onAttente && onAttente(s, !!debut);
+    if (s > (debut ? DELAIS.entreMots : DELAIS.premierMot)) { bloque = 'Le modèle a cessé de répondre.'; interne.abort(); return; }
+    if (s >= DELAIS.verifier && t - verifie > 10000) {
+      verifie = t;
+      await actualiser();
+      if (coupe === null && !fini && ['injoignable', 'arrete', 'sans-modele'].includes(etat.phase)) {
+        bloque = etat.phase === 'injoignable' ? 'Le PC ne répond plus. Il est peut-être en veille.' : "LM Studio s'est arrêté sur le PC.";
+        interne.abort();
+      }
+    }
+  }, 1000);
+  let fini = false, complet = false;
   const lireFlux = morceau => {
     if (coupe !== null) return;
     tampon += morceau;
@@ -195,16 +218,17 @@ export async function discuter({ messages, max = 600, onTexte, onReflexion, sign
       tampon = tampon.slice(i + 1);
       if (!l.startsWith('data:')) continue;
       const d = l.slice(5).trim();
-      if (d === '[DONE]') continue;
+      if (d === '[DONE]') { complet = true; continue; }
       let j;
       try { j = JSON.parse(d); } catch { continue; }
       if (j.error) { erreur = j.error.message || String(j.error); continue; }
       const c = j.choices && j.choices[0];
       if (!c) continue;
-      if (c.finish_reason) fin = c.finish_reason;
+      if (c.finish_reason) { fin = c.finish_reason; complet = true; }
       const r = c.delta && (c.delta.reasoning_content || c.delta.reasoning);
-      if (r) { reflechi += r.length; onReflexion && onReflexion(reflechi); }
+      if (r) { vivant(); reflechi += r.length; onReflexion && onReflexion(reflechi); }
       if (c.delta && c.delta.content) {
+        vivant();
         brut += c.delta.content;
         const t = sansReflexion(brut);
         const i = t && intrus ? t.search(intrus) : -1;
@@ -222,13 +246,20 @@ export async function discuter({ messages, max = 600, onTexte, onReflexion, sign
       sansOptions = true;
       return discuter({ messages, max, onTexte, onReflexion, signal, temperature, stop, intrus });
     }
-    if (e.name === 'AbortError') throw e;
-    if (!brut) { actualiser(); throw e instanceof ErreurHttp && e.statut ? e : new Error('Connexion au PC interrompue.'); }
+    if (bloque && !(signal && signal.aborted)) {
+      if (!sansReflexion(brut)) throw Object.assign(new Error(bloque), { bloque: true });
+    } else if (e.name === 'AbortError') throw e;
+    else if (!brut) { actualiser(); throw e instanceof ErreurHttp && e.statut ? e : new Error('Connexion au PC interrompue.'); }
     fin = 'coupure';
-  } finally { signal && signal.removeEventListener('abort', relais); }
+  } finally { fini = true; clearInterval(garde); signal && signal.removeEventListener('abort', relais); }
   if (coupe !== null) return { texte: coupe, fin: 'intrus', reflechi };
+  if (!complet && !erreur) { // le flux s'est fermé avant la fin annoncée
+    if (!sansReflexion(brut)) throw Object.assign(new Error('Connexion au PC interrompue.'), { bloque: true });
+    fin = 'coupure';
+  }
   const texte = sansReflexion(brut).trimEnd();
   if (!texte && erreur) throw new Error(erreur);
   if (!texte) throw new Error(reflechi || brut ? "Le modèle a réfléchi sans répondre. Coupe « Thinking » pour ce modèle dans LM Studio, ou allonge les réponses." : "Le modèle n'a rien répondu. Réessaie.");
-  return { texte, fin, reflechi };
+  const duree = (dernier - debut) / 1000;
+  return { texte, fin, reflechi, vitesse: morceaux > 30 && duree > 1 ? morceaux / duree : 0 };
 }

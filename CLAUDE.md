@@ -11,6 +11,8 @@ App Android de jeu de rôle avec LLM local (LM Studio sur le PC). Textes de l'ap
 - Chargement des modèles : `pc/reglage.go` passe par `lms load --gpu max --parallel 1`, puis mesure la vitesse. Ne pas revenir au chargement REST seul : LM Studio y prépare 4 conversations, et Gemma 4 31B déborde de 24 Go (1 jeton/s mesuré chez Arthur).
 - Si l'app dépend d'une nouveauté du compagnon, augmenter aussi `PC_VOULU` dans `web/js/pc.js`.
 - Tirage : `repeat_penalty` à 1 et tirage strict (`etat.js`). Au-dessus, Artemis sortait des mots collés ou en arabe. `recit.intrus` coupe la réponse au premier caractère d'un autre alphabet et la fait reprendre.
+- Une réponse n'est complète que si `finish_reason` ou `[DONE]` est arrivé. Sinon `chat.js` la reprend tout seul (`recit.reprise`, `reculer`, `coller`). `DELAIS` dans `pc.js` borne chaque attente.
+- Le compagnon garde le PC éveillé tant que le téléphone s'en sert (`stayAwake`).
 - Changer un réglage par défaut : augmenter `version` dans `etat.js` et migrer les valeurs non modifiées.
 - Compilation Android avec les outils d'Ubuntu et l'API 23 : les API plus récentes passent par la réflexion. `targetSdk` reste à 34.
 - Ne pas retirer de `recit.js` la règle sur les personnages mineurs.

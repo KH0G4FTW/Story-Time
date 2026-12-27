@@ -17,7 +17,7 @@ declarer('chat', async ({ id }) => {
   let u = await lireProfil();
   let msgs = await db.messages(id);
   let ctrl = null, affiches = PAGE, choisi = null, narration = false, erreur = '', lu = null, vivant = true;
-  let resumeCtrl = null;
+  let resumeCtrl = null, relance = {}, ralentiDit = false;
   const nom = c.prenom || c.nom;
   const ctx = () => (etat.charge && etat.charge.context) || R.contexte;
 
@@ -102,7 +102,7 @@ declarer('chat', async ({ id }) => {
     fil.replaceChildren(
       ...(debut ? [btn('Voir plus haut', () => { const a = defile.scrollHeight; affiches += PAGE; rendre(); defile.scrollTop += defile.scrollHeight - a; }, 'calme petit')] : [frontispice()]),
       ...msgs.slice(debut).map(peindre),
-      ...(erreur ? [h('div.erreur', null, h('p', null, erreur), btn('Réessayer', () => generer({}), 'petit', 'refaire'))] : []));
+      ...(erreur ? [h('div.erreur', null, h('p', null, erreur), btn('Réessayer', () => generer(relance), 'petit', 'refaire'))] : []));
     boutonEnvoi();
   }
   function choisir(x) {
@@ -125,6 +125,7 @@ declarer('chat', async ({ id }) => {
     if (ctrl) return;
     resumeCtrl && resumeCtrl.abort();
     erreur = '';
+    relance = { variante, suite };
     const mien = ctrl = new AbortController();
     boutonEnvoi();
     if (etat.phase !== 'pret') {
@@ -145,7 +146,8 @@ declarer('chat', async ({ id }) => {
       base = msgs.slice(0, msgs.indexOf(m));
       m.variantes.push(''); m.v = m.variantes.length - 1;
     } else if (suite) {
-      prefixe = avant = recit.texteDe(m).trimEnd();
+      avant = recit.texteDe(m).trimEnd();
+      prefixe = recit.reculer(avant); // on repart d'une phrase entière, pas d'un mot coupé
     } else {
       m = { id: uid(), histoire: id, rang: (msgs[msgs.length - 1]?.rang ?? -1) + 1, role: 'perso', variantes: [''], v: 0, le: Date.now() };
       msgs.push(m);
@@ -162,35 +164,57 @@ declarer('chat', async ({ id }) => {
     const peu = () => { image = 0; if (!vivant) return; m.variantes[m.v] = dernierTexte; peindre(m); suivreTexte(); };
     const toi = u.prenom || u.nom;
     try {
-      let r;
-      for (let essai = 0; ; essai++) {
+      let r, etrangers = 0, coupures = 0, finir = false;
+      for (;;) {
         // prefixe non vide : le modèle doit voir son propre début avant de le poursuivre
         const vus = prefixe ? [...msgs.slice(0, msgs.indexOf(m)), { ...m, variantes: [prefixe], v: 0 }] : base;
-        const messages = recit.construire(c, u, s, vus, ctx(), { fin: prefixe ? recit.REPRISE : undefined });
+        const messages = recit.construire(c, u, s, vus, ctx(), { fin: prefixe ? recit.reprise(prefixe, finir) : undefined });
         const filtre = recit.intrus(messages);
-        r = await discuter({
-          messages, max: recit.LONGUEURS[R.longueur].max, signal: mien.signal, stop: toi ? [`\n${toi} :`, `\n${toi}:`] : undefined,
-          intrus: essai < 3 ? filtre : null,
-          onTexte: t => { dernierTexte = colle(t); if (!image) image = requestAnimationFrame(peu); direSous('écrit'); },
-          onReflexion: () => direSous('réfléchit'),
-        });
-        if (r.fin !== 'intrus') {
-          if (filtre && essai >= 3) r.texte = r.texte.replace(new RegExp(filtre.source + '+', 'gu'), '');
-          break;
+        try {
+          r = await discuter({
+            messages, max: finir ? 260 : recit.LONGUEURS[R.longueur].max, signal: mien.signal, stop: toi ? [`\n${toi} :`, `\n${toi}:`] : undefined,
+            intrus: etrangers < 3 ? filtre : null,
+            onTexte: t => { dernierTexte = colle(t); if (!image) image = requestAnimationFrame(peu); direSous('écrit'); },
+            onReflexion: () => direSous('réfléchit'),
+            onAttente: (sec, commence) => { if (sec >= (commence ? 5 : 3)) direSous(commence ? `attend le PC (${sec} s)` : `lit l'histoire (${sec} s)`); },
+          });
+        } catch (e) {
+          // Aucun mot reçu : une seconde chance, en remettant le PC en route s'il s'est endormi.
+          if (!e.bloque || coupures++) throw e;
+          direSous('Reconnexion au PC');
+          await actualiser();
+          if (etat.phase !== 'pret') await lancer(t => direSous(t));
+          if (mien.signal.aborted) throw new DOMException('Arrêté', 'AbortError');
+          continue;
         }
-        // Mot d'un autre alphabet : on revient à la phrase d'avant et le modèle repart de là.
-        prefixe = recit.reculer(colle(r.texte));
+        if (r.fin === 'intrus') { // mot d'un autre alphabet : retour à la phrase d'avant
+          etrangers++;
+          prefixe = recit.reculer(colle(r.texte));
+          direSous('se reprend');
+        } else if (r.fin === 'coupure' && coupures++ < 2) { // connexion perdue en route
+          prefixe = recit.reculer(colle(r.texte));
+          direSous('Reconnexion au PC');
+          await actualiser();
+          if (etat.phase !== 'pret') await lancer(t => direSous(t));
+          if (mien.signal.aborted) throw new DOMException('Arrêté', 'AbortError');
+        } else if (r.fin === 'length' && !finir) { // trop long : le modèle conclut tout seul
+          finir = true;
+          prefixe = recit.reculer(colle(r.texte));
+        } else break;
         dernierTexte = prefixe;
-        direSous('se reprend');
         if (!image) image = requestAnimationFrame(peu);
       }
-      m.variantes[m.v] = colle(r.texte);
-      m.coupe = r.fin === 'length' || r.fin === 'coupure';
+      let texte = colle(r.texte);
+      if (etrangers >= 3) { const f = recit.intrus([{ content: '' }]); texte = texte.replace(new RegExp(f.source + '+', 'gu'), ''); }
+      m.variantes[m.v] = r.fin === 'length' ? recit.clore(texte) : texte;
+      m.coupe = r.fin === 'coupure';
+      if (r.vitesse && r.vitesse < 4 && !ralentiDit) { ralentiDit = true; toast('Le modèle tourne au ralenti. Un jeu ou ComfyUI occupe peut-être ta carte graphique.', 6000); }
     } catch (e) {
-      if (dernierTexte) m.variantes[m.v] = dernierTexte;
+      if (dernierTexte && dernierTexte.length >= avant.length) m.variantes[m.v] = dernierTexte;
       else if (suite) m.variantes[m.v] = avant;
       else if (variante) { m.variantes.pop(); m.v = Math.max(0, m.variantes.length - 1); } else msgs.pop();
-      if (e.name !== 'AbortError') erreur = e.message; else if (dernierTexte) m.coupe = true;
+      if (dernierTexte || suite) { m.coupe = true; relance = { suite: m }; }
+      if (e.name !== 'AbortError') erreur = e.message;
     }
     cancelAnimationFrame(image);
     ctrl = null;

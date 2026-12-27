@@ -3,9 +3,9 @@ import { R } from './etat.js';
 import { nomComplet } from './util.js';
 
 export const LONGUEURS = {
-  court: { nom: 'Courtes', max: 350, consigne: 'Réponds en 2 à 4 phrases.' },
-  moyen: { nom: 'Moyennes', max: 650, consigne: 'Réponds en un à trois courts paragraphes.' },
-  long: { nom: 'Longues', max: 1200, consigne: 'Réponds en trois à six paragraphes riches, sans remplissage.' },
+  court: { nom: 'Courtes', max: 500, consigne: 'Réponds en 2 à 4 phrases, 60 mots au plus.', rappel: '60 mots au plus' },
+  moyen: { nom: 'Moyennes', max: 1000, consigne: 'Réponds en un à trois courts paragraphes, entre 80 et 160 mots.', rappel: '160 mots au plus' },
+  long: { nom: 'Longues', max: 2000, consigne: 'Réponds en trois à six paragraphes riches, sans remplissage, entre 250 et 400 mots.', rappel: '400 mots au plus' },
 };
 export const jetons = t => Math.ceil(t.length / 3.3) + 4;
 export const texteDe = m => m.variantes[m.v || 0] || '';
@@ -53,7 +53,7 @@ export function systeme(c, u, s) {
 - Montre le caractère par les gestes, le ton et les choix. Ne récite pas la fiche.
 - Sois concret et sensoriel. Ne répète pas ce ${que(toi)} vient de dire, et varie tes débuts et tes tournures.
 - Fais avancer la scène à chaque réponse : un geste, une révélation, une question, un imprévu.
-- ${L.consigne}
+- ${L.consigne} Termine toujours ta dernière phrase.
 - Les scènes romantiques ou sexuelles ne concernent que des adultes : jamais de personnage mineur ou d'apparence enfantine, quelle que soit la demande.
 `;
   const jeunes = [mineur(c) && nom, mineur(u) && toi].filter(Boolean);
@@ -103,6 +103,8 @@ export function construire(c, u, s, msgs, ctx, { fin } = {}) {
   if (s.consigne && !(fin && fin !== OUVERTURE)) {
     gardes[gardes.length - 1] = { ...gardes[gardes.length - 1], content: gardes[gardes.length - 1].content + `\n\n[Consigne hors histoire, à suivre sans la mentionner : ${s.consigne}]` };
   }
+  // Rappel tout près de la réponse : les consignes de longueur du début s'oublient au fil des pages.
+  if (!fin) gardes[gardes.length - 1] = { ...gardes[gardes.length - 1], content: gardes[gardes.length - 1].content + `\n\n[${(LONGUEURS[R.longueur] || LONGUEURS.moyen).rappel}.]` };
   return alterner([{ role: 'system', content: sys }, ...gardes]);
 }
 const ALPHABETS = ['Arabic', 'Cyrillic', 'Han', 'Hiragana', 'Katakana', 'Hangul', 'Hebrew', 'Thai', 'Devanagari', 'Bengali', 'Tamil', 'Telugu', 'Gujarati', 'Kannada', 'Malayalam', 'Sinhala', 'Khmer', 'Lao', 'Myanmar', 'Georgian', 'Armenian', 'Ethiopic'];
@@ -114,24 +116,47 @@ export function intrus(messages) {
 }
 /** Revient à la fin de la dernière phrase saine, sinon au dernier mot entier. */
 export function reculer(t) {
+  t = t.trimEnd();
   let i = -1;
-  for (const m of t.matchAll(/[.!?…](?:\s?»)?\*?(?=\s)|»(?=\s)|\*(?=\s)/g)) i = m.index + m[0].length;
+  for (const m of t.matchAll(/[.!?…](?:\s?»)?\*?(?=\s|$)|»(?=\s|$)|[^\s*]\*(?=\s|$)/g)) i = m.index + m[0].length;
   if (i > 0 && t.length - i < 260) return t.slice(0, i);
   const j = t.search(/\s\S*$/);
   return j > 0 ? t.slice(0, j) : '';
 }
-/** Colle une suite à un début, en retirant ce que le modèle aurait répété. */
+const ouvertGuillemet = t => t.lastIndexOf('«') > t.lastIndexOf('»');
+const ouvertAction = t => (t.replace(/\*\*/g, '').match(/\*/g) || []).length % 2 === 1;
+/** Coupe à la dernière phrase entière et referme ce qui est resté ouvert. */
+export function clore(t) {
+  t = reculer(t);
+  if (ouvertAction(t)) t = t.endsWith(' *') || t === '*' ? t.slice(0, -1).trimEnd() : t + '*';
+  if (ouvertGuillemet(t)) t += ' »';
+  return t;
+}
+/** Colle une suite à un début : retire les répétitions, raccorde guillemets et astérisques. */
 export function coller(debut, suite) {
   if (!debut) return suite;
   let s = suite.trimStart();
-  for (let n = Math.min(debut.length, s.length, 200); n >= 6; n--) if (debut.endsWith(s.slice(0, n))) { s = s.slice(n); break; }
-  return debut + (/^[\s,.;:!?…»)]/.test(s) || /[\s(«]$/.test(debut) || !s ? '' : ' ') + s;
+  for (let n = Math.min(debut.length, s.length, 400); n >= 6; n--) if (debut.endsWith(s.slice(0, n))) { s = s.slice(n); if (!s) return debut; if (/^\p{L}/u.test(s)) return debut + s; break; }
+  if (!s) return debut;
+  const neuf = s.trimStart();
+  if (ouvertAction(debut)) {
+    if (/^\*\S/.test(neuf)) s = neuf.slice(1);
+    else if (/^«/.test(neuf)) debut += '*';
+  } else if (ouvertGuillemet(debut)) {
+    if (/^«/.test(neuf)) s = neuf.slice(1).trimStart();
+    else if (/^\*\S/.test(neuf)) debut += ' »';
+  }
+  return debut + (/^[\s,.;:!?…»)]/.test(s) || /[\s(«]$/.test(debut) ? '' : ' ') + s;
+}
+/** Demande de poursuivre un texte interrompu, en montrant où il s'arrête. */
+export function reprise(debut, finir) {
+  const bout = debut.slice(-90).replace(/^\S*\s/, '');
+  return `[Ta réponse s'est interrompue après : ${bout}\nÉcris seulement la suite immédiate, sans répéter ni commenter.${ouvertGuillemet(debut) ? ' Tu es au milieu d\'une réplique : continue-la, puis ferme le guillemet.' : ouvertAction(debut) ? ' Tu es au milieu d\'une action : continue-la, puis ferme l\'astérisque.' : ''}${finir ? ' Conclus en deux phrases au plus.' : ''}]`;
 }
 export const promptCorrection = t => [
   { role: 'system', content: "Tu es correcteur. Tu corriges le français sans jamais réécrire : fautes, mots collés, mots manquants, mots d'une autre langue. Tu gardes le style, le sens, les paragraphes, les *astérisques* et les « guillemets » exactement comme ils sont." },
   { role: 'user', content: `Corrige ce texte. Remplace un mot étranger ou absurde par le mot français le plus probable. Réponds avec le texte corrigé seul, sans commentaire.\n\n${t}` },
 ];
-export const REPRISE = "[Ta réponse a été coupée. Reprends juste après ton dernier mot, sans rien répéter ni commenter.]";
 export const OUVERTURE = "[Ouvre l'histoire : plante le décor en quelques images, fais entrer ton personnage en action, puis laisse-moi réagir.]";
 export const IDEES = (c, u) => `[Pause hors histoire. Propose trois suggestions très différentes de ce que ${u.prenom || u.nom || 'mon personnage'} pourrait faire ou dire maintenant, une par ligne, numérotées 1. 2. 3. Une ou deux phrases chacune, écrites comme si je les jouais. Rien d'autre.]`;
 export const lireIdees = t => t.split('\n').map(l => l.match(/^\s*(?:\*\*)?\d+\s*[.)]\s*(?:\*\*)?\s*(.+)$/)?.[1]?.trim()).filter(Boolean).slice(0, 3);
