@@ -43,6 +43,7 @@ func (a *app) updateLoop(restart chan<- struct{}) {
 	}
 	releases := "https://github.com/" + repo + "/releases/"
 	for {
+		wait := 6 * time.Hour
 		if err := func() error {
 			b, err := fetch(releases+"latest/download/version.json", 1<<16)
 			if err != nil {
@@ -86,7 +87,11 @@ func (a *app) updateLoop(restart chan<- struct{}) {
 			return nil
 		}(); err != nil {
 			log.Println("mise à jour:", err)
+			wait = 2 * time.Minute // au démarrage de Windows, le réseau n'est pas toujours prêt
 		}
-		time.Sleep(6 * time.Hour)
+		select {
+		case <-time.After(wait):
+		case <-a.checkNow:
+		}
 	}
 }

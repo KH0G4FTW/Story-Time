@@ -10,9 +10,9 @@ export const CUIRS = ['rouge', 'nuit', 'sapin', 'prune', 'tabac'];
 
 export const MOTS = {
   inconnu: 'Recherche du PC', injoignable: 'PC injoignable', 'a-jumeler': 'Relie ton PC pour commencer', arrete: 'LM Studio est arrêté',
-  'sans-modele': 'Aucun modèle chargé', occupe: '', pret: '',
+  'sans-modele': 'Aucun modèle chargé', 'a-regler': 'Modèle mal réglé, il sera lent', occupe: '', pret: '',
 };
-export const direEtat = e => e.phase === 'pret' ? (e.charge.name || e.charge.key) : e.phase === 'occupe' ? e.tache.text : MOTS[e.phase];
+export const direEtat = e => e.vieux && e.phase !== 'occupe' ? 'Compagnon à mettre à jour : redémarre ton PC' : e.phase === 'pret' ? (e.charge.name || e.charge.key) : e.phase === 'occupe' ? e.tache.text : MOTS[e.phase];
 
 /** Bandeau d'état du PC, avec le bouton pour lancer LM Studio. */
 export function bandeauPc({ discret } = {}) {
@@ -35,10 +35,10 @@ export function bandeauPc({ discret } = {}) {
     if (discret && p === 'pret' && !texte && !erreur) { el.hidden = true; return; }
     el.hidden = false;
     el.className = 'pc-etat ' + (texte ? 'occupe' : p);
-    const lancable = !texte && ['arrete', 'sans-modele', 'injoignable'].includes(p) && R.pc.mode === 'compagnon' && R.pc.jeton;
+    const lancable = !texte && ['arrete', 'sans-modele', 'a-regler', 'injoignable'].includes(p) && R.pc.mode === 'compagnon' && R.pc.jeton;
     el.replaceChildren(
       h('button.pc-dire', { type: 'button', onclick: () => aller('pc') }, h('span.voyant'), h('span', null, erreur || texte || direEtat(etat))),
-      ...(lancable ? [btn(p === 'injoignable' ? 'Réveiller' : 'Lancer', agir, 'petit')] : p === 'a-jumeler' && !texte ? [btn('Relier', () => aller('pc'), 'petit')] : []));
+      ...(lancable ? [btn(p === 'injoignable' ? 'Réveiller' : p === 'a-regler' ? 'Accélérer' : 'Lancer', agir, 'petit')] : p === 'a-jumeler' && !texte ? [btn('Relier', () => aller('pc'), 'petit')] : []));
   };
   rendre();
   const fin = suivre(rendre);

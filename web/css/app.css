@@ -67,7 +67,7 @@ section>*+.btn{margin-top:18px}
 .pc-dire span:last-child{overflow-wrap:anywhere}
 .voyant{width:10px;height:10px;background:#8a6a5c;flex:none}
 .pret>.voyant,.pret .voyant{background:#8fce5a}
-.arrete .voyant,.sans-modele .voyant,.a-jumeler .voyant{background:var(--or)}
+.arrete .voyant,.sans-modele .voyant,.a-regler .voyant,.a-jumeler .voyant{background:var(--or)}
 .injoignable .voyant{background:var(--vif)}
 .occupe .voyant{background:var(--dore);animation:pouls 1s steps(2) infinite}
 @keyframes pouls{50%{opacity:.25}}

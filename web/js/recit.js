@@ -135,13 +135,21 @@ export function promptFiche(idee, deja) {
     { role: 'system', content: "Tu crées des personnages de fiction vivants, contrastés et cohérents, en français. Tu réponds uniquement en JSON valide." },
     { role: 'user', content: `Crée une fiche de personnage.\n${idee ? `Idée : ${idee}\n` : ''}${connu ? `Déjà décidé, à respecter :\n${connu}\n` : ''}
 Réponds avec un seul objet JSON, toutes les valeurs en texte : {"prenom","nom","age","sexe","comportement","interets","obsessions","naimepas","details","scene","premier"}.
-- comportement : 2 à 4 phrases, avec une contradiction, une manière de parler et un tic.
+- comportement : 2 ou 3 phrases courtes, avec une contradiction, une manière de parler et un tic.
 - interets, obsessions, naimepas : des choses précises, séparées par des virgules.
-- details : apparence, passé, secret.
+- details : apparence, passé, secret, en 3 phrases au plus.
 - scene : la situation de départ avec {{user}}, en 2 phrases.
 - premier : la première réplique du personnage, actions entre *astérisques*, paroles entre « guillemets », sans parler à la place de {{user}}.
 Sauf indication contraire, le personnage est adulte.` },
   ];
+}
+/** Champs déjà complets dans un JSON encore en cours d'écriture. */
+export function ficheEnCours(t) {
+  const r = {};
+  for (const m of t.matchAll(/"(\w+)"\s*:\s*"((?:[^"\\]|\\.)*)"/gs)) if (CHAMPS_IA.includes(m[1])) {
+    try { r[m[1]] = JSON.parse('"' + m[2].replace(/\n/g, '\\n') + '"').trim(); } catch { /* valeur incomplète */ }
+  }
+  return r;
 }
 export function lireFiche(t) {
   const a = t.indexOf('{'), b = t.lastIndexOf('}');

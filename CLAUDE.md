@@ -8,6 +8,8 @@ App Android de jeu de rôle avec LLM local (LM Studio sur le PC). Textes de l'ap
 - Si `web/` a besoin d'une nouvelle fonction de `Bridge.java`, augmenter `android/VERSION` **et** `web/MIN_APK`.
 - Toute modification de `android/` : augmenter `android/VERSION`. Il faut les secrets `KEYSTORE_B64` et `KEYSTORE_PASS` (clé gardée par Arthur, jamais dans le dépôt). Une autre clé rendrait l'APK impossible à mettre à jour.
 - Toute modification de `pc/` : augmenter `pc/VERSION`, sinon l'exe installé ne se met pas à jour.
+- Chargement des modèles : `pc/reglage.go` passe par `lms load --gpu max --parallel 1`, puis mesure la vitesse. Ne pas revenir au chargement REST seul : LM Studio y prépare 4 conversations, et Gemma 4 31B déborde de 24 Go (1 jeton/s mesuré chez Arthur).
+- Si l'app dépend d'une nouveauté du compagnon, augmenter aussi `PC_VOULU` dans `web/js/pc.js`.
 - Compilation Android avec les outils d'Ubuntu et l'API 23 : les API plus récentes passent par la réflexion. `targetSdk` reste à 34.
 - Ne pas retirer de `recit.js` la règle sur les personnages mineurs.
 - Tests : `STORYTIME_DATA` et `STORYTIME_LMS` permettent de lancer le compagnon sous Linux avec un faux `lms`.

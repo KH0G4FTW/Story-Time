@@ -10,7 +10,8 @@ export const CONSEILLES = [
     motif: /cydonia.*4\.3.*heresy/i, texte: "Plus léger et plus rapide, presque aucun refus. Pratique si le PC fait autre chose en même temps." },
 ];
 
-// etat.phase : inconnu, injoignable, a-jumeler, arrete, sans-modele, occupe, pret
+export const PC_VOULU = 2; // version du compagnon qui sait régler la vitesse
+// etat.phase : inconnu, injoignable, a-jumeler, arrete, sans-modele, a-regler, occupe, pret
 export const etat = { phase: 'inconnu', modeles: [], charge: null, tache: null, erreur: '', via: '' };
 const abonnes = new Set();
 export const suivre = f => { abonnes.add(f); return () => abonnes.delete(f); };
@@ -45,10 +46,11 @@ async function verifier() {
       if (s.mac && s.mac.length && String(s.mac) !== String(R.pc.mac)) { R.pc.mac = s.mac; garder(); }
       etat.tache = s.job && s.job.running ? s.job : null;
       etat.echec = s.job && s.job.error || '';
+      etat.vieux = compagnon() && +s.version > 0 && +s.version < PC_VOULU;
       etat.modeles = s.models || [];
       const charges = etat.modeles.filter(m => m.loaded);
       etat.charge = charges.find(m => m.key === R.modele) || charges[0] || null;
-      etat.phase = etat.tache ? 'occupe' : !s.server ? 'arrete' : etat.charge ? 'pret' : 'sans-modele';
+      etat.phase = etat.tache ? 'occupe' : !s.server ? 'arrete' : !etat.charge ? 'sans-modele' : etat.charge.tune ? 'a-regler' : 'pret';
       dire();
       return etat;
     } catch (e) {
@@ -90,8 +92,8 @@ export function modeleCible() {
 }
 
 let lancementEnCours = null;
-export const lancer = dit => lancementEnCours || (lancementEnCours = _lancer(dit || (() => {})).finally(() => { lancementEnCours = null; }));
-async function _lancer(dit) {
+export const lancer = (dit, retest) => lancementEnCours || (lancementEnCours = _lancer(dit || (() => {}), retest).finally(() => { lancementEnCours = null; }));
+async function _lancer(dit, retest) {
   dit('Recherche du PC');
   await actualiser();
   if (etat.phase === 'a-jumeler') throw new Error('Relie d\'abord ton PC.');
@@ -106,7 +108,7 @@ async function _lancer(dit) {
     }
     if (etat.phase === 'injoignable') throw new Error("Le PC ne se réveille pas. Il est peut-être éteint, ou le réveil par le réseau n'est pas activé.");
   }
-  if (etat.phase === 'pret' && (!R.modele || etat.charge.key === R.modele)) return etat;
+  if (etat.phase === 'pret' && !retest && (!R.modele || etat.charge.key === R.modele)) return etat;
   if (!compagnon()) throw new Error('Charge un modèle dans LM Studio sur le PC.');
   if (etat.phase !== 'occupe') {
     if (etat.phase === 'arrete' && !R.modele) { // on démarre d'abord le serveur pour connaître les modèles
@@ -120,7 +122,7 @@ async function _lancer(dit) {
       throw e;
     }
     if (R.modele !== m.key) await garder({ modele: m.key });
-    await json('POST', hote, '/start', { model: m.key, context: R.contexte }, 10000);
+    await json('POST', hote, '/start', { model: m.key, context: R.contexte, retest: !!retest }, 10000);
   }
   await attendre(dit);
   if (etat.phase !== 'pret') throw new Error('Le modèle ne s\'est pas chargé.');
@@ -147,6 +149,8 @@ export async function telecharger(c, dit) {
   if (m) await garder({ modele: m.key });
   return m;
 }
+/** Demande au compagnon de chercher sa mise à jour (sans effet s'il est trop ancien). */
+export const majCompagnon = () => json('POST', hote, '/update', {}, 5000).catch(() => {});
 export async function liberer() { await json('POST', hote, '/stop', {}, 60000); await actualiser(); }
 export const envoyerSauvegarde = texte => requete('PUT', base(hote) + '/backup', opt({ corps: texte, delai: 120000 }));
 export const recupererSauvegarde = async () => (await requete('GET', base(hote) + '/backup', opt({ delai: 120000 }))).texte;

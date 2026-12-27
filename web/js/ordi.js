@@ -32,7 +32,7 @@ declarer('pc', async () => {
     return h('section', null, h('h2', null, 'Modèle'),
       CONSEILLES.map(c => {
         const m = l.find(x => c.motif.test(x.key + ' ' + x.name));
-        return !m && ['arrete', 'sans-modele', 'pret'].includes(etat.phase) && h('div.conseil', null,
+        return !m && ['arrete', 'sans-modele', 'a-regler', 'pret'].includes(etat.phase) && h('div.conseil', null,
           h('h3', null, c.nom), h('p', null, c.texte), h('p.aide', null, `${c.taille} à télécharger sur le PC`),
           btn('Télécharger', async () => { if (await confirmer('Télécharger ' + c.nom + ' ?', `Le PC va télécharger ${c.taille}. Tu peux fermer l'app pendant ce temps.`, 'Télécharger', '')) faire(d => telecharger(c, d), m2 => m2 && toast('Modèle installé.')); }, 'petit', 'telecharger'));
       }),
@@ -65,15 +65,18 @@ declarer('pc', async () => {
   }
   const etatEl = h('section.pc-grand');
   function statut() {
-    const p = etat.phase, lancable = !occupe && ['arrete', 'sans-modele', 'injoignable'].includes(p) && R.pc.mode === 'compagnon';
-    const t = texte || (p === 'pret' ? 'Prêt à écrire' : direEtat(etat));
+    const p = etat.phase, lancable = !occupe && ['arrete', 'sans-modele', 'a-regler', 'injoignable'].includes(p) && R.pc.mode === 'compagnon';
+    const t = texte || (p === 'pret' && !etat.vieux ? 'Prêt à écrire' : direEtat(etat));
     etatEl.className = 'pc-grand ' + (occupe ? 'occupe' : p);
     etatEl.replaceChildren(...[
-      h('div.pc-ligne', null, h('span.voyant'), h('div', null, h('b', null, t), p === 'pret' && !texte && h('small', null, (etat.charge.name || etat.charge.key) + (etat.via === 'distant' ? ', à distance' : '')))),
+      h('div.pc-ligne', null, h('span.voyant'), h('div', null, h('b', null, t), p === 'pret' && !texte && h('small', null, (etat.charge.name || etat.charge.key) + (etat.charge.speed ? `, ${Math.round(etat.charge.speed)} jetons par seconde` : '') + (etat.via === 'distant' ? ', à distance' : '')))),
       tache && tache.total ? h('div', null, h('div.jauge', null, h('span', { style: `width:${tache.done / tache.total * 100}%` })), h('p.aide', null, `${go(tache.done)} sur ${go(tache.total)}${tache.speed ? `, encore ${Math.max(1, Math.round((tache.total - tache.done) / tache.speed / 60))} min` : ''}`)) : null,
       (erreur || (p === 'a-jumeler' && etat.erreur)) && h('p.alerte', null, erreur || etat.erreur),
-      lancable && btn(p === 'injoignable' ? 'Réveiller le PC et lancer LM Studio' : 'Lancer LM Studio', () => faire(lancer), 'large', 'etincelle'),
+      lancable && btn(p === 'a-regler' ? 'Accélérer le modèle' : p === 'injoignable' ? 'Réveiller le PC et lancer LM Studio' : 'Lancer LM Studio', () => faire(lancer), 'large', 'etincelle'),
       p === 'pret' && !occupe && cibleDiffere() && btn('Charger ' + modeleCible().name, () => faire(lancer), 'large', 'etincelle'),
+      etat.vieux && !occupe && h('p.alerte', null, 'Cette version du compagnon charge les modèles trop lentement. Redémarre le PC, ou ferme puis rouvre « Story Time PC » : la mise à jour se fait toute seule.'),
+      p === 'pret' && !occupe && etat.charge.speed > 0 && etat.charge.speed < 8 && h('p.alerte', null, 'Ta carte graphique manque de place. Ferme les jeux, ComfyUI et les fenêtres gourmandes, puis refais le test. Sinon, prends Cydonia, plus léger.'),
+      p === 'pret' && !occupe && etat.charge.speed > 0 && btn('Refaire le test de vitesse', () => faire(d => lancer(d, true)), 'calme petit', 'refaire'),
       p === 'pret' && !occupe && R.pc.mode === 'compagnon' && btn('Libérer la carte graphique', () => faire(liberer, () => toast('Modèle déchargé. Ta carte est libre pour jouer.')), 'calme petit'),
     ].filter(Boolean));
   }

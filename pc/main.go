@@ -64,6 +64,8 @@ type config struct {
 	LMPort     int      `json:"lm_port"`
 	LMToken    string   `json:"lm_token,omitempty"`
 	AutoUpdate bool     `json:"auto_update"`
+
+	Fits map[string]*fit `json:"fits,omitempty"` // meilleur réglage trouvé pour chaque modèle
 }
 
 type app struct {
@@ -77,6 +79,8 @@ type app struct {
 
 	jobMu sync.Mutex
 	job   job
+
+	checkNow chan struct{} // demande de vérifier les mises à jour sans attendre
 }
 
 type job struct {
@@ -280,7 +284,8 @@ func lanIPs() []string {
 type lmInstance struct {
 	ID     string `json:"id"`
 	Config struct {
-		Context int `json:"context_length"`
+		Context  int `json:"context_length"`
+		Parallel int `json:"parallel"`
 	} `json:"config"`
 }
 type lmModel struct {
@@ -455,6 +460,7 @@ func (a *app) waitServer(d time.Duration) bool {
 type startReq struct {
 	Model   string `json:"model"`
 	Context int    `json:"context"`
+	Retest  bool   `json:"retest"`
 }
 
 func (a *app) runStart(in startReq) error {
@@ -480,30 +486,16 @@ func (a *app) runStart(in startReq) error {
 	if want == nil { // pas de préférence : le serveur suffit
 		return nil
 	}
-	if len(want.Loaded) > 0 && (in.Context == 0 || want.Loaded[0].Config.Context >= in.Context) {
-		return nil
+	if in.Retest {
+		a.setFit(want.Key, nil)
 	}
-	// Une seule carte graphique : on libère les autres modèles avant de charger.
-	for _, m := range ms {
-		for _, i := range m.Loaded {
-			a.setJob(func(j *job) { j.Stage, j.Text = "modele", "Libération de la mémoire" })
-			_ = a.lm("POST", "/api/v1/models/unload", map[string]string{"instance_id": i.ID}, 60*time.Second, nil)
+	if len(want.Loaded) > 0 && !in.Retest && !a.needsTuning(want) {
+		have, fit := want.Loaded[0].Config.Context, a.fit(want.Key)
+		if in.Context == 0 || have >= in.Context || (fit != nil && fit.Asked == in.Context && have >= fit.Context) {
+			return nil
 		}
 	}
-	name := want.Name
-	if name == "" {
-		name = want.Key
-	}
-	a.setJob(func(j *job) { j.Stage, j.Text = "modele", "Chargement de "+name })
-	body := map[string]any{"model": want.Key}
-	if in.Context > 0 {
-		c := in.Context
-		if want.MaxContext > 0 && c > want.MaxContext {
-			c = want.MaxContext
-		}
-		body["context_length"] = c
-	}
-	return a.lm("POST", "/api/v1/models/load", body, 10*time.Minute, nil)
+	return a.loadTuned(want, in.Context)
 }
 
 type downloadReq struct {
@@ -576,6 +568,10 @@ func (a *app) statusMap() map[string]any {
 		e := map[string]any{"key": m.Key, "name": m.Name, "size": m.Size, "params": m.Params, "quant": q, "max": m.MaxContext}
 		if len(m.Loaded) > 0 {
 			e["loaded"], e["context"] = m.Loaded[0].ID, m.Loaded[0].Config.Context
+			e["tune"] = a.needsTuning(&m)
+			if f := a.fit(m.Key); f != nil {
+				e["speed"], e["partial"] = f.Speed, f.GPU != "max"
+			}
 		}
 		list = append(list, e)
 	}
@@ -655,6 +651,13 @@ func (a *app) phoneMux() http.Handler {
 			go func() { a.finish(a.runDownload(in)) }()
 		}
 		reply(w, a.getJob())
+	}))
+	m.HandleFunc("POST /update", a.auth(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case a.checkNow <- struct{}{}:
+		default:
+		}
+		reply(w, map[string]bool{"ok": true})
 	}))
 	m.HandleFunc("POST /stop", a.auth(func(w http.ResponseWriter, r *http.Request) {
 		if err := a.unloadAll(); err != nil {
@@ -860,7 +863,7 @@ func main() {
 	for _, x := range os.Args[1:] {
 		quiet = quiet || x == "--silencieux"
 	}
-	a := &app{dir: dataDir()}
+	a := &app{dir: dataDir(), checkNow: make(chan struct{}, 1)}
 	if err := os.MkdirAll(a.dir, 0o755); err != nil {
 		log.Fatal(err)
 	}

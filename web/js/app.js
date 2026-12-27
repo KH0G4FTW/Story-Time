@@ -3,7 +3,7 @@ import { $, h, btn, iconBtn, toast } from './util.js';
 import { charger, R } from './etat.js';
 import { accueil } from './nav.js';
 import { appel, infos, on } from './natif.js';
-import { actualiser, lancer, suivre, etat } from './pc.js';
+import { actualiser, lancer, suivre, etat, majCompagnon } from './pc.js';
 import './accueil.js';
 import './fiche.js';
 import './chat.js';
@@ -20,7 +20,7 @@ function bandeauMaj() {
 }
 
 async function sauvegardeDuJour() {
-  if (!R.sauvegardeAuto || R.pc.mode === 'direct' || !['arrete', 'sans-modele', 'pret'].includes(etat.phase)) return;
+  if (!R.sauvegardeAuto || R.pc.mode === 'direct' || !['arrete', 'sans-modele', 'a-regler', 'pret'].includes(etat.phase)) return;
   const le = await db.kv('derniere-sauvegarde', 0);
   if (Date.now() - le < 20 * 36e5 || !(await db.tout('persos')).length) return;
   try { await sauverSurPc(); } catch { /* prochaine ouverture */ }
@@ -39,9 +39,9 @@ async function sauvegardeDuJour() {
     on('resume', () => actualiser());
     bandeauMaj();
     let fait = false;
-    suivre(e => { if (!fait && !['inconnu', 'injoignable', 'a-jumeler'].includes(e.phase)) { fait = true; sauvegardeDuJour(); } });
+    suivre(e => { if (!fait && !['inconnu', 'injoignable', 'a-jumeler'].includes(e.phase)) { fait = true; majCompagnon(); sauvegardeDuJour(); } });
     await actualiser();
-    if (R.ouvertureAuto && ['arrete', 'sans-modele', 'injoignable'].includes(etat.phase)) lancer().catch(() => {});
+    if (R.ouvertureAuto && ['arrete', 'sans-modele', 'a-regler', 'injoignable'].includes(etat.phase)) lancer().catch(() => {});
   } catch (e) {
     console.error(e);
     $('#app').replaceChildren(h('main.page', null, h('h1', null, 'Story Time ne démarre pas'), h('p', null, String(e.message || e)), btn('Réessayer', () => location.reload())));

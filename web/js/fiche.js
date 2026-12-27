@@ -4,7 +4,7 @@ import { aller, retour, declarer } from './nav.js';
 import { champ, champPhoto, SEXES, bascule } from './champs.js';
 import { nouvelleHistoire, CUIRS, bandeauPc } from './accueil.js';
 import { discuter, etat, lancer } from './pc.js';
-import { promptFiche, lireFiche } from './recit.js';
+import { promptFiche, lireFiche, ficheEnCours } from './recit.js';
 import { R, garder } from './etat.js';
 
 declarer('fiche', async ({ id, depart }) => {
@@ -32,15 +32,16 @@ declarer('fiche', async ({ id, depart }) => {
     ctrl = new AbortController();
     const dit = t => { info.hidden = false; info.textContent = t; };
     ecrire.lastChild.textContent = 'Arrêter';
+    // Seuls les champs vides au départ sont remplis, au fur et à mesure de l'écriture.
+    const vides = new Set(Object.keys(F).filter(k => !(c[k] || '').trim()));
+    const nb = vides.size;
+    const remplir = f => { for (const [k, v] of Object.entries(f)) if (vides.has(k) && v) { vides.delete(k); c[k] = v; F[k].maj(); if (k === 'scene' || k === 'premier') plus.open = true; } };
     try {
       if (etat.phase !== 'pret') await lancer(dit);
       dit('Le modèle imagine ton personnage');
-      const { texte } = await discuter({ messages: promptFiche(idee.trim(), c), max: 1600, temperature: Math.max(.9, R.creativite), signal: ctrl.signal, onTexte: t => dit(`Écriture de la fiche (${t.length} caractères)`) });
-      const f = lireFiche(texte);
-      let n = 0;
-      for (const [k, v] of Object.entries(f)) if (!c[k] && v) { c[k] = v; F[k].maj(); n++; }
-      dit(n ? 'Fiche complétée. Relis et change ce que tu veux.' : 'Tous les champs étaient déjà remplis.');
-      if (f.scene || f.premier) plus.open = true;
+      const { texte } = await discuter({ messages: promptFiche(idee.trim(), c), max: 1200, temperature: Math.max(.9, R.creativite), signal: ctrl.signal, onTexte: t => { remplir(ficheEnCours(t)); dit(`Écriture de la fiche : ${nb - vides.size} champs sur ${nb}`); } });
+      if (vides.size) { try { remplir(lireFiche(texte)); } catch (e) { if (vides.size === nb) throw e; } }
+      dit(nb === 0 ? 'Tous les champs étaient déjà remplis.' : 'Fiche complétée. Relis et change ce que tu veux.');
     } catch (e) { if (e.name === 'AbortError') info.hidden = true; else dit(e.message); }
     ctrl = null;
     ecrire.lastChild.textContent = 'Écrire la fiche';
