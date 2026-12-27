@@ -142,7 +142,9 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
 .vignette{width:42px;height:42px;overflow:hidden;flex:none}
 .vignette .initiale,.moi .initiale{font-size:24px;background:var(--cuir)}
 .chat .pc-etat{margin:8px 14px 0;flex:none}
-.defile{flex:1;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+.pages{flex:1;min-height:0;position:relative;display:flex}
+.vers-bas{position:absolute;right:18px;bottom:16px;width:44px;height:44px;background:var(--cuir);color:var(--dore);box-shadow:0 -3px var(--or),0 3px var(--or),-3px 0 var(--or),3px 0 var(--or)}
+.defile{flex:1;min-width:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
 .fil{padding:18px 20px 22px;display:flex;flex-direction:column;gap:20px;max-width:720px;margin:0 auto;min-height:100%}
 .frontispice{display:flex;flex-direction:column;align-items:center;text-align:center;padding:14px 6px 20px;border-bottom:2px solid var(--cuir)}
 .frontispice .fenetre{width:150px;height:200px;flex:none}

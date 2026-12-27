@@ -33,8 +33,29 @@ declarer('chat', async ({ id }) => {
   const fil = h('div.fil');
   const noeuds = new Map();
   const defile = h('div.defile', { onclick: e => { if (e.target === fil || e.target === defile) choisir(null); } }, fil);
-  const enBas = () => defile.scrollHeight - defile.scrollTop - defile.clientHeight < 90;
-  const descendre = () => { defile.scrollTop = defile.scrollHeight; };
+  // L'écran suit l'écriture tant que tu restes en bas. Dès que tu remontes, il ne bouge plus,
+  // jusqu'à ce que tu reviennes en bas ou que tu touches la flèche.
+  let suit = true, doigt = false, haut = 0;
+  const reste = () => defile.scrollHeight - defile.scrollTop - defile.clientHeight;
+  const descendre = () => { suit = true; defile.scrollTop = defile.scrollHeight; haut = defile.scrollTop; fleche(); };
+  const suivreTexte = () => { if (suit && !doigt) descendre(); else fleche(); };
+  const versBas = iconBtn('bas', 'Revenir en bas', () => descendre(), 'vers-bas');
+  const fleche = () => { versBas.hidden = suit || reste() < 60; };
+  versBas.hidden = true;
+  defile.addEventListener('scroll', () => {
+    const t = defile.scrollTop, r = reste();
+    if (t < haut - 1 && r > 2) suit = false;
+    else if (t > haut && r < 24) suit = true;
+    haut = t;
+    fleche();
+  }, { passive: true });
+  // Le texte touché peut être redessiné pendant le geste : on écoute la fin du geste sur lui directement.
+  defile.addEventListener('touchstart', e => {
+    doigt = true;
+    const lever = x => { if (x.touches.length) return; doigt = false; e.target.removeEventListener('touchend', lever); e.target.removeEventListener('touchcancel', lever); };
+    e.target.addEventListener('touchend', lever);
+    e.target.addEventListener('touchcancel', lever);
+  }, { passive: true });
 
   const frontispice = () => h('section.frontispice', null, h('div.fenetre', null, portrait(c)), h('h2', null, nomComplet(c)), s.scene && h('p', null, recit.remplir(s.scene, c, u)));
 
@@ -138,7 +159,7 @@ declarer('chat', async ({ id }) => {
     appel('keepAwake', true);
     const colle = t => recit.coller(prefixe, t);
     let image = 0, dernierTexte = '';
-    const peu = () => { image = 0; if (!vivant) return; const b = enBas(); m.variantes[m.v] = dernierTexte; peindre(m); if (b) descendre(); };
+    const peu = () => { image = 0; if (!vivant) return; m.variantes[m.v] = dernierTexte; peindre(m); suivreTexte(); };
     const toi = u.prenom || u.nom;
     try {
       let r;
@@ -178,9 +199,9 @@ declarer('chat', async ({ id }) => {
     await toucher();
     if (!vivant) return;
     direSous('');
-    const b = enBas();
     rendre();
-    if (b || erreur) descendre();
+    suivreTexte();
+    if (erreur && !suit) toast(erreur, 5000);
     if (!erreur && msgs.includes(m)) {
       appel('haptic', 12);
       if (R.lectureAuto && !document.hidden) lire(m);
@@ -207,7 +228,7 @@ declarer('chat', async ({ id }) => {
   }
 
   // ---------------------------------------------------------- saisie
-  const zone = autosize(h('textarea', { rows: 1, placeholder: 'Ta réplique', 'aria-label': 'Ta réplique', oninput: () => boutonEnvoi(), onfocus: () => setTimeout(() => enBas() && descendre(), 250) }));
+  const zone = autosize(h('textarea', { rows: 1, placeholder: 'Ta réplique', 'aria-label': 'Ta réplique', oninput: () => boutonEnvoi(), onfocus: () => setTimeout(suivreTexte, 250) }));
   const envoi = iconBtn('envoyer', 'Envoyer', () => {
     if (ctrl) { ctrl.abort(); return; }
     const t = zone.value.trim();
@@ -378,8 +399,8 @@ declarer('chat', async ({ id }) => {
   }
 
   zone.value = await db.kv('brouillon-' + id, '');
-  const el = h('main.chat', null, tete, pc.el, defile, barre);
-  const finRepli = (() => { const v = window.visualViewport; if (!v) return () => {}; let av = v.height; const f = () => { if (v.height < av - 80) descendre(); av = v.height; }; v.addEventListener('resize', f); return () => v.removeEventListener('resize', f); })();
+  const el = h('main.chat', null, tete, pc.el, h('div.pages', null, defile, versBas), barre);
+  const finRepli = (() => { const v = window.visualViewport; if (!v) return () => {}; let av = v.height; const f = () => { if (v.height < av - 80) suivreTexte(); av = v.height; }; v.addEventListener('resize', f); return () => v.removeEventListener('resize', f); })();
   return {
     el,
     apres: () => {
