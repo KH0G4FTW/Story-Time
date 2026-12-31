@@ -45,8 +45,8 @@ declarer('reglages', async () => {
   rendreMaj();
   const finMaj = on('update', rendreMaj);
   const restaurer = async lire => {
-    if (!await confirmer('Restaurer ?', "Les personnages et histoires de la sauvegarde s'ajoutent aux tiens. Ceux qui existent déjà reprennent la version sauvegardée.", 'Restaurer', '')) return;
-    try { const t = await lire(); if (!t) return; const n = await db.restaurer(t); toast(`${n} personnage${n > 1 ? 's' : ''} restauré${n > 1 ? 's' : ''}.`); } catch (e) { toast(e.message); }
+    if (!await confirmer('Restaurer ?', "Les personnages, histoires et aventures de la sauvegarde s'ajoutent aux tiens. Ceux qui existent déjà reprennent la version sauvegardée.", 'Restaurer', '')) return;
+    try { const t = await lire(); if (!t) return; const n = await db.restaurer(t); toast(`Restauré : ${n.persos} personnage${n.persos > 1 ? 's' : ''} et ${n.livres} aventure${n.livres > 1 ? 's' : ''}.`); } catch (e) { toast(e.message); }
   };
   const auPc = f => async () => { await actualiser(); if (['injoignable', 'a-jumeler', 'inconnu'].includes(etat.phase) || R.pc.mode === 'direct') { toast('Il faut que le PC soit allumé et relié au compagnon.'); return; } try { await f(); } catch (e) { toast(e.message); } };
 

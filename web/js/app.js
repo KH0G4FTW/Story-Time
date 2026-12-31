@@ -7,6 +7,7 @@ import { actualiser, lancer, suivre, etat, majCompagnon } from './pc.js';
 import './accueil.js';
 import './fiche.js';
 import './chat.js';
+import './livres.js';
 import './ordi.js';
 import { appliquerLecture, sauverSurPc } from './reglages.js';
 
@@ -22,7 +23,7 @@ function bandeauMaj() {
 async function sauvegardeDuJour() {
   if (!R.sauvegardeAuto || R.pc.mode === 'direct' || !['arrete', 'sans-modele', 'a-regler', 'pret'].includes(etat.phase)) return;
   const le = await db.kv('derniere-sauvegarde', 0);
-  if (Date.now() - le < 20 * 36e5 || !(await db.tout('persos')).length) return;
+  if (Date.now() - le < 20 * 36e5 || !((await db.tout('persos')).length + (await db.tout('livres')).length)) return;
   try { await sauverSurPc(); } catch { /* prochaine ouverture */ }
 }
 

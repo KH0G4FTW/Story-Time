@@ -4,6 +4,11 @@
 
 Une app Android pour créer des personnages et vivre des histoires avec eux. Le modèle de langage tourne chez toi, sur ton PC, avec LM Studio. Rien ne passe par un service en ligne.
 
+## Deux façons de jouer
+
+- **Personnages** : tu crées une fiche et tu discutes avec le personnage.
+- **Aventures** : l'IA écrit un livre dont tu es le héros. Tu choisis le thème, la longueur, le danger et les règles, puis tu décides à chaque page.
+
 ## Installer
 
 1. **PC** : télécharge `StoryTime-PC.exe` depuis la [dernière version](https://github.com/KH0G4FTW/Story-Time/releases/latest) et ouvre-le. Il démarre avec Windows et affiche un code à 6 chiffres.

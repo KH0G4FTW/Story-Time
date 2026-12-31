@@ -4,7 +4,8 @@ import * as db from './db.js';
 export const DEFAUTS = {
   modele: '', contexte: 16384, longueur: 'moyen', creativite: 0.8, topP: 0.9, repetition: 1, version: 2,
   personne: '3', reflexion: false, taille: 18, parole: '#ffd76a', didascalie: '#c9b0c4', voix: '', vitesse: 1, ton: 1, lectureAuto: false, sauvegardeAuto: true,
-  profil: '', ouvertureAuto: false,
+  profil: '', ouvertureAuto: false, onglet: 'persos',
+  aventure: { taille: 'court', danger: 'equilibre', heros: 'profil', regles: { inventaire: false, indices: false, vie: false, des: false } },
   pc: { mode: 'compagnon', hote: '192.168.1.10', port: 3335, distant: '', jeton: '', empreinte: '', mac: [], nom: '', portDirect: 1234, cle: '' },
 };
 export let R = structuredClone(DEFAUTS);

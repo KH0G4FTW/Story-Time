@@ -1,7 +1,8 @@
 import * as db from './db.js';
 import { h, icon, iconBtn, btn, menu, confirmer, toast, quand, nomComplet, portrait, sheet, choisirFichier, lirePhoto } from './util.js';
 import { aller, declarer, rafraichir } from './nav.js';
-import { R } from './etat.js';
+import { R, garder } from './etat.js';
+import { rayonAventures } from './livres.js';
 import { suivre, etat, lancer, actualiser } from './pc.js';
 import { importer, exporterPng } from './cartes.js';
 import { appel } from './natif.js';
@@ -100,14 +101,18 @@ declarer('accueil', async () => {
       h('div.fenetre', null, portrait(c)), h('div.titre', null, c.prenom || c.nom)),
     h('div.sous-livre', null, h('span', null, quand(date(c))), iconBtn('points', 'Options de ' + nomComplet(c), () => menuPerso(c))));
 
+  const onglet = R.onglet === 'aventures' ? 'aventures' : 'persos';
+  const onglets = h('div.onglets', { role: 'tablist' }, [['persos', 'Personnages', 'profil'], ['aventures', 'Aventures', 'livre']].map(([k, t, ic]) =>
+    h('button', { type: 'button', role: 'tab', 'aria-selected': String(k === onglet), onclick: async () => { if (k === onglet) return; await garder({ onglet: k }); rafraichir(); } }, icon(ic), h('span', null, t))));
+  const corps = onglet === 'aventures' ? await rayonAventures() : [
+    persos.length
+      ? h('div.etagere', null, persos.map(livre), persos.length % 2 && h('div.case', { 'aria-hidden': 'true' }, h('div.creux'), h('div.sous-livre')))
+      : h('div.vide-accueil', null, h('img', { src: 'img/logo.png', alt: '' }), h('p', null, 'Ta bibliothèque est vide.'), h('p.aide', null, 'Crée un personnage : sa fiche devient un livre, et le livre s\'ouvre sur votre première scène.')),
+    h('div.pied', null, btn('Nouveau personnage', () => aller('fiche'), 'large', 'plus'), iconBtn('telecharger', 'Importer une carte SillyTavern', importerCarte, 'carre'))];
   const el = h('main.accueil', null,
     h('header.tete', null, h('img.logo', { src: 'img/logo.png', alt: '' }), h('h1', null, 'Story Time'),
       h('button.moi', { type: 'button', 'aria-label': 'Ton profil', onclick: () => aller('profils') }, profil ? portrait(profil) : icon('profil')),
       iconBtn('reglages', 'Réglages', () => aller('reglages'))),
-    pc.el,
-    persos.length
-      ? h('div.etagere', null, persos.map(livre), persos.length % 2 && h('div.case', { 'aria-hidden': 'true' }, h('div.creux'), h('div.sous-livre')))
-      : h('div.vide-accueil', null, h('img', { src: 'img/logo.png', alt: '' }), h('p', null, 'Ta bibliothèque est vide.'), h('p.aide', null, 'Crée un personnage : sa fiche devient un livre, et le livre s\'ouvre sur votre première scène.')),
-    h('div.pied', null, btn('Nouveau personnage', () => aller('fiche'), 'large', 'plus'), iconBtn('telecharger', 'Importer une carte SillyTavern', importerCarte, 'carre')));
+    pc.el, onglets, corps);
   return { el, fin: pc.fin, apres: actualiser };
 });

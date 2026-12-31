@@ -7,6 +7,7 @@ import { appel, on } from './natif.js';
 import { etat, lancer, actualiser, discuter } from './pc.js';
 import { bandeauPc, nouvelleHistoire, listeHistoires } from './accueil.js';
 import * as recit from './recit.js';
+import { ecrire } from './plume.js';
 
 const PAGE = 40;
 
@@ -159,54 +160,17 @@ declarer('chat', async ({ id }) => {
     rendre(); descendre();
     direSous('écrit');
     appel('keepAwake', true);
-    const colle = t => recit.coller(prefixe, t);
     let image = 0, dernierTexte = '';
     const peu = () => { image = 0; if (!vivant) return; m.variantes[m.v] = dernierTexte; peindre(m); suivreTexte(); };
     const toi = u.prenom || u.nom;
     try {
-      let r, etrangers = 0, coupures = 0, finir = false;
-      for (;;) {
-        // prefixe non vide : le modèle doit voir son propre début avant de le poursuivre
-        const vus = prefixe ? [...msgs.slice(0, msgs.indexOf(m)), { ...m, variantes: [prefixe], v: 0 }] : base;
-        const messages = recit.construire(c, u, s, vus, ctx(), { fin: prefixe ? recit.reprise(prefixe, finir) : undefined });
-        const filtre = recit.intrus(messages);
-        try {
-          r = await discuter({
-            messages, max: finir ? 260 : recit.LONGUEURS[R.longueur].max, signal: mien.signal, stop: toi ? [`\n${toi} :`, `\n${toi}:`] : undefined,
-            intrus: etrangers < 3 ? filtre : null,
-            onTexte: t => { dernierTexte = colle(t); if (!image) image = requestAnimationFrame(peu); direSous('écrit'); },
-            onReflexion: () => direSous('réfléchit'),
-            onAttente: (sec, commence) => { if (sec >= (commence ? 5 : 3)) direSous(commence ? `attend le PC (${sec} s)` : `lit l'histoire (${sec} s)`); },
-          });
-        } catch (e) {
-          // Aucun mot reçu : une seconde chance, en remettant le PC en route s'il s'est endormi.
-          if (!e.bloque || coupures++) throw e;
-          direSous('Reconnexion au PC');
-          await actualiser();
-          if (etat.phase !== 'pret') await lancer(t => direSous(t));
-          if (mien.signal.aborted) throw new DOMException('Arrêté', 'AbortError');
-          continue;
-        }
-        if (r.fin === 'intrus') { // mot d'un autre alphabet : retour à la phrase d'avant
-          etrangers++;
-          prefixe = recit.reculer(colle(r.texte));
-          direSous('se reprend');
-        } else if (r.fin === 'coupure' && coupures++ < 2) { // connexion perdue en route
-          prefixe = recit.reculer(colle(r.texte));
-          direSous('Reconnexion au PC');
-          await actualiser();
-          if (etat.phase !== 'pret') await lancer(t => direSous(t));
-          if (mien.signal.aborted) throw new DOMException('Arrêté', 'AbortError');
-        } else if (r.fin === 'length' && !finir) { // trop long : le modèle conclut tout seul
-          finir = true;
-          prefixe = recit.reculer(colle(r.texte));
-        } else break;
-        dernierTexte = prefixe;
-        if (!image) image = requestAnimationFrame(peu);
-      }
-      let texte = colle(r.texte);
-      if (etrangers >= 3) { const f = recit.intrus([{ content: '' }]); texte = texte.replace(new RegExp(f.source + '+', 'gu'), ''); }
-      m.variantes[m.v] = r.fin === 'length' ? recit.clore(texte) : texte;
+      const r = await ecrire({
+        // debut non vide : le modèle doit voir son propre début avant de le poursuivre
+        messages: (debut, finir) => recit.construire(c, u, s, debut ? [...msgs.slice(0, msgs.indexOf(m)), { ...m, variantes: [debut], v: 0 }] : base, ctx(), { fin: debut ? recit.reprise(debut, finir) : undefined }),
+        debut: prefixe, max: recit.LONGUEURS[R.longueur].max, signal: mien.signal, stop: toi ? [`\n${toi} :`, `\n${toi}:`] : undefined,
+        onTexte: t => { dernierTexte = t; if (!image) image = requestAnimationFrame(peu); }, onEtat: direSous,
+      });
+      m.variantes[m.v] = r.texte;
       m.coupe = r.fin === 'coupure';
       if (r.vitesse && r.vitesse < 4 && !ralentiDit) { ralentiDit = true; toast('Le modèle tourne au ralenti. Un jeu ou ComfyUI occupe peut-être ta carte graphique.', 6000); }
     } catch (e) {

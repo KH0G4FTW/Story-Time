@@ -171,17 +171,19 @@ export function sansReflexion(t) {
 }
 
 export const DELAIS = { verifier: 15, entreMots: 30, premierMot: 120 }; // en secondes
+let sansSchema = false;
 let sansOptions = false; // vrai si ce LM Studio refuse les options de raisonnement
-export async function discuter({ messages, max = 600, onTexte, onReflexion, signal, temperature, stop, intrus, onAttente }) {
+export async function discuter({ messages, max = 600, onTexte, onReflexion, signal, temperature, stop, intrus, onAttente, schema }) {
   if (!hote) await actualiser();
   const corps = {
-    model: etat.charge ? etat.charge.loaded : R.modele, messages, stream: true, max_tokens: max + (R.reflexion ? 1500 : 0),
+    model: etat.charge ? etat.charge.loaded : R.modele, messages, stream: true, max_tokens: max + (R.reflexion && !schema ? 1500 : 0),
     temperature: temperature ?? R.creativite, top_p: R.topP, top_k: 40, min_p: 0.1, repeat_penalty: R.repetition,
   };
   if (stop) corps.stop = stop;
+  if (schema && !sansSchema) corps.response_format = { type: 'json_schema', json_schema: { name: 'reponse', strict: true, schema } };
   if (!sansOptions) {
-    corps.chat_template_kwargs = { enable_thinking: !!R.reflexion };
-    if (!R.reflexion) corps.reasoning_effort = 'none';
+    corps.chat_template_kwargs = { enable_thinking: !!R.reflexion && !schema };
+    if (!R.reflexion || schema) corps.reasoning_effort = 'none';
   }
   // Coupe-circuit : on arrête le modèle dès qu'un caractère d'un autre alphabet apparaît.
   const interne = new AbortController();
@@ -242,9 +244,13 @@ export async function discuter({ messages, max = 600, onTexte, onReflexion, sign
     await requete('POST', base(hote || R.pc.hote) + chemin, opt({ corps: JSON.stringify(corps), delai: 180000, onData: lireFlux, signal: interne.signal }));
   } catch (e) {
     if (coupe !== null && !(signal && signal.aborted)) return { texte: coupe, fin: 'intrus', reflechi };
+    if (e.statut === 400 && schema && !sansSchema) { // ce LM Studio ne sait pas imposer un format : le prompt le décrit aussi
+      sansSchema = true;
+      return discuter({ messages, max, onTexte, onReflexion, signal, temperature, stop, intrus, onAttente, schema });
+    }
     if (e.statut === 400 && !sansOptions) {
       sansOptions = true;
-      return discuter({ messages, max, onTexte, onReflexion, signal, temperature, stop, intrus });
+      return discuter({ messages, max, onTexte, onReflexion, signal, temperature, stop, intrus, onAttente, schema });
     }
     if (bloque && !(signal && signal.aborted)) {
       if (!sansReflexion(brut)) throw Object.assign(new Error(bloque), { bloque: true });
